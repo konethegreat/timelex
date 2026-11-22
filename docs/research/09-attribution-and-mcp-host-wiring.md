@@ -94,18 +94,17 @@ Every table MUST include `tenant_id uuid NOT NULL DEFAULT app.current_tenant()` 
 
 ### Vault key lease integration
 
-- **Endpoint**: `POST {TIMELEX_VAULT_ADDR}/internal/secrets/anthropic_api_key/lease` (defined in `contracts/openapi/vault.internal.v1.yaml`).
-- **Auth**: `X-Timelex-Principal` header signed by the caller service's Ed25519 key (`PrincipalClaims::new(tenant_id, caller_service, ServiceAudience::Vault)`).
-- **Request body**: `{ "purpose": "attribution" }`.
-- **Response**: `{ "value": "<secret>", "last_four": "<4-chars>" }` wrapped immediately in `timelex_vault::SecretValue` (zeroized on drop; never logged or returned).
-- **Error mapping** (`VaultError`): `404 -> NotConfigured`, `401/403 -> Unauthorized`, other/network -> `Unavailable` (10s HTTP timeout).
+- **Endpoint**: `POST {TIMELEX_VAULT_ADDR}/internal/v1/secrets/{kind}/lease` (for `LeasePurpose::ModelRun`, `kind` is `anthropic_api_key`).
+- **Auth**: `Authorization: Bearer <token>` signed by `timelex_auth::WorkloadSigner` (`AUDIENCE = "vault"`, `tenant: TenantId`, `user: UserId`, `purpose: LeasePurpose::ModelRun.as_str()` = `"model_run"`), with `Accept: application/json` and no JSON request body.
+- **Response**: `{ "kind": "<secret_kind>", "value": "<secret>", "expiresAt": "<rfc3339>" }` parsed into `Lease` with `value` wrapped in `timelex_vault::SecretValue` (zeroized on drop; never logged or returned).
+- **Error mapping** (`LeaseError` in `services/mcp-host/src/vault.rs`): `401 -> Unauthorized`, `403 -> Forbidden`, `404 -> NotFound`, `408 | 429 | 500..=599 | transport -> Unavailable`, other/malformed/kind mismatch -> `Unusable` (10s HTTP timeout).
 
 ### Anthropic provider transport
 
-- **Endpoint**: `POST {ANTHROPIC_BASE_URL}/v1/messages` (defaults to `https://api.anthropic.com`).
+- **Endpoint**: `POST {ANTHROPIC_BASE_URL}/v1/messages` (defaults to `DEFAULT_BASE_URL` = `https://api.anthropic.com`).
 - **Headers**: `x-api-key` (leased `SecretValue`), `anthropic-version: 2023-06-01`, `content-type: application/json`, user-agent `timelex-mcp-host/0.1`.
-- **Timeout**: 30s per request; no built-in retry loop (retries and backoff belong to the caller workflow against the same `SpendCap`).
-- **Model tiers** (`ModelCatalog`): `ModelTier::Cheap` (`claude-haiku-4-5-20251001`) and `ModelTier::Strong` (`claude-sonnet-4-6`).
+- **Timeout**: 30s per request; no built-in retry loop (retries and backoff belong to the caller workflow against the same `RunPolicy`).
+- **Model tiers** (`ModelCatalog` in `services/mcp-host/src/provider.rs`): `ModelTier::Haiku` (`claude-haiku-5-5`), `ModelTier::Sonnet` (`claude-sonnet-5-5`), `ModelTier::Opus` (`claude-opus-5-5`), and `ModelTier::Fable` (`claude-fable-5-1`), ordered weakest-first in `Ladder` and filtered by `TenantPolicy` and `PriceList`.
 - **Error mapping** (`ModelError`): `401 -> KeyRejected` (stop), `400/403/404 -> ModelUnavailable` (try next rung), `408/429/5xx/network -> Unreachable` (stop), malformed/empty reply -> `Unusable`.
 
 ### Environment variables and Compose wiring
@@ -114,9 +113,9 @@ When `services/attribution` and `services/mcp-host` are wired into `deploy/docke
 
 - `TIMELEX_ATTRIBUTION_ADDR`: bind address for `timelex-attribution-service` (e.g. `0.0.0.0:8085`).
 - `TIMELEX_ATTRIBUTION_DATABASE_URL`: `postgres://svc_attribution@postgres:5432/timelex`.
-- `TIMELEX_VAULT_ADDR`: internal URL of `services/vault` (e.g. `http://vault:8082`) passed to `VaultConfig::new`.
-- `TIMELEX_CALLER_SERVICE`: service identifier for `PrincipalClaims` (e.g. `attribution`).
-- `TIMELEX_SERVICE_KEYS_DIR` / `/keys:ro` volume mount: provides the Ed25519 signing key for `PrincipalSigner` so `VaultLeaseClient` can mint `ServiceAudience::Vault` tokens.
-- `TIMELEX_SPEND_CAP_CENTS`: optional per-run/per-tenant budget cap for `SpendCap` (`CostTracker` tracks Haiku vs Sonnet millicent costs).
-- `ANTHROPIC_BASE_URL`: optional override for `AnthropicProvider::new` (defaults to `https://api.anthropic.com`).
+- `TIMELEX_VAULT_ADDR`: internal URL of `services/vault` (e.g. `http://vault:8082`) passed to `VaultKeySource::new(base_url, signer)`.
+- `TIMELEX_CALLER_SERVICE`: service identifier for `WorkloadSigner` (e.g. `attribution`).
+- `TIMELEX_SERVICE_KEYS_DIR` / `/keys:ro` volume mount: provides the Ed25519 signing key for `WorkloadSigner` so `VaultKeySource` can mint `AUDIENCE = "vault"` tokens.
+- `TIMELEX_SPEND_CAP_CENTS`: optional per-run budget cap converted to `Rand::from_micros` for `RunPolicy` (`PriceList::published()` tracks `Price` in integer micro-rand per million tokens across `Haiku`, `Sonnet`, `Opus`, and optional `Fable`).
+- `ANTHROPIC_BASE_URL`: optional override for `AnthropicProvider::new(base_url, key)` (defaults to `DEFAULT_BASE_URL` = `https://api.anthropic.com`).
 - `gateway` `TIMELEX_SERVICE_URLS`: add `attribution=http://attribution:8085` and route `/v1/attribution/*` in `services/gateway/src/router.rs`.
