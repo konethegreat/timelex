@@ -10,7 +10,7 @@ Ordered single-PR tasks mapped to [docs/agentos/PHASES.md](PHASES.md) and aligne
 ## Phase 2: Gate A Attribution Safety, Calibration, and Evaluation
 - [x] Implement per-tenant calibration and threshold derivation with reliability metrics on the synthetic gold set (`P3-08`).
 - [x] Build the prompt-injection red-team corpus and CI tests for `services/attribution` (`P3-10`).
-- [ ] Add per-call Rand cost metering and tenant spend reporting in `services/mcp-host` and `services/attribution` (`P3-12`).
+- [x] Add per-call Rand cost metering and tenant spend reporting in `services/mcp-host` and `services/attribution` (`P3-12`).
 - [ ] Implement the evaluation harness with Gate A release gates in `eval/` and wire it into `.github/workflows/ci.yml` (`P3-11`).
 
 ## Phase 3: Narrative Service and Number Guard

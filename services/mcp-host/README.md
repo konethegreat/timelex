@@ -28,6 +28,7 @@ This is a library, not a listener yet; the workflow contract and its routes arri
 - **The ladder** is Haiku → Sonnet → Opus → Fable. Fable needs the tenant's 30-day-retention flag *and* a price; without both, Opus is the top rung and escalation reaches `needs_review`.
 - **Budgets**: the cap is checked before every call and after every reply. A breach ends the run with `budget_exceeded`; a zero cap makes no call. `max_steps` is a second ceiling. Every run ends `done` or `needs_review`.
 - **Per-call records** (`Call`) carry the tier, outcome, token counts, cache counters and Rand cost. Prompts, system messages and replies are never logged.
+- **Per-call metering and tenant spend reporting (`P3-12`)**: `metering.rs` provides `MeteredCall`, `SpendMeter`, `InMemorySpendMeter`, `TenantSpendReport` (broken down by `ModelTier` and workflow, with JSON and Markdown formatting), and `run_metered` to record every provider call per `tenant_id` without cross-tenant leakage.
 
 ### Tests
 ```

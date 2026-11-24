@@ -6,9 +6,11 @@
 //! not cross this boundary, so nothing the provider says can reach a log, a prompt or an event.
 
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 
 /// The rungs of the escalation ladder, weakest and cheapest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ModelTier {
     Haiku,
     Sonnet,
@@ -38,7 +40,7 @@ impl std::fmt::Display for ModelTier {
 }
 
 /// Tokens a reply used, including the cache counters the provider reports.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,
