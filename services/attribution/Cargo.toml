@@ -19,4 +19,8 @@ serde_json = "1"
 timelex-mcp-host = { path = "../mcp-host" }
 
 [dev-dependencies]
+time = { version = "0.3", features = ["macros"] }
+timelex-attribution = { path = "../../crates/timelex-attribution" }
+timelex-segmentation = { path = "../../crates/timelex-segmentation" }
+timelex-types = { path = "../../crates/timelex-types" }
 tokio = { version = "1", features = ["macros", "rt"] }

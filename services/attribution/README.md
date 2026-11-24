@@ -33,6 +33,9 @@ Group events into time blocks and decide the client and matter, with evidence an
 ## Model stages
 [`timelex-attribution-service`](.) carries stages 3–4 ([ADR-0030](../../docs/adr/0030-model-stages-propose-only-offered-matters.md)). It supplies three things to the existing `mcp-host` ladder rather than walking one of its own: the prompt, a validator that accepts only a candidate that was offered, and a failure report. A reply must be JSON with either `{"matterId":"<id>"}` for exactly one candidate or `{"abstain":true}`; prose, extra fields and invented matter ids are failures and escalate. An abstain escalates too, because it is the low-confidence signal research 04 acts on. Every input ends in `Proposed` or `Review`, and a proposal still passes the two-key checks before a post. Each later rung reads the earlier failures, and the outcome returns every call with its tier, usage and Rand cost plus the total spend. With no candidates the model is never called. The activity is framed as data and a closing tag is neutralised; the adversarial corpus is P3-10.
 
+## Calibration
+`calibration.rs` implements per-tenant confidence calibration (Isotonic PAVA and Platt scaling), threshold derivation against a precision floor and Wilson score confidence interval (failing closed when samples are insufficient or the floor is not cleared), rolling audit sampling checks, and reliability metrics (ECE, MCE, Brier score, log loss, and Markdown reliability diagrams).
+
 ## Non-goals
 - Does not post time (that is `time-ledger` policy)
 - Model calls only via `mcp-host` workflows with no tools

@@ -3434,7 +3434,11 @@ dependencies = [
  "async-trait",
  "serde",
  "serde_json",
+ "time",
+ "timelex-attribution",
  "timelex-mcp-host",
+ "timelex-segmentation",
+ "timelex-types",
  "tokio",
 ]
 
