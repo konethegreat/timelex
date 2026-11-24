@@ -9,7 +9,10 @@
 //! The loop never logs a prompt, a system message or a reply. Per-call records carry the tier,
 //! token counts and Rand cost.
 
+use serde::{Deserialize, Serialize};
+
 use crate::ladder::{Ladder, TenantPolicy};
+use crate::metering::{MeterError, MeterTarget, SpendMeter};
 use crate::price::PriceList;
 use crate::provider::{Completion, CompletionRequest, ModelError, ModelProvider, ModelTier, Usage};
 use crate::rand::Rand;
@@ -84,7 +87,8 @@ impl RunPolicy {
 }
 
 /// What happened on one provider call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CallOutcome {
     Completed,
     Unavailable,
@@ -93,7 +97,7 @@ pub enum CallOutcome {
 }
 
 /// One per-call record, for the event log and the cost report.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Call {
     pub tier: ModelTier,
     pub outcome: CallOutcome,
@@ -266,4 +270,27 @@ pub async fn run(
             }
         }
     }
+}
+
+/// Run one workflow attempt through the ladder and meter every call into `meter` for `target`.
+///
+/// Validates `target.tenant_id` and `target.workflow` before making any provider call so an
+/// invalid caller cannot spend model budget.
+pub async fn run_metered(
+    provider: &dyn ModelProvider,
+    policy: &RunPolicy,
+    input: RunInput,
+    validator: &dyn Validator,
+    meter: &dyn SpendMeter,
+    target: MeterTarget<'_>,
+) -> Result<Report, MeterError> {
+    if target.tenant_id.trim().is_empty() {
+        return Err(MeterError::EmptyTenantId);
+    }
+    if target.workflow.trim().is_empty() {
+        return Err(MeterError::EmptyWorkflow);
+    }
+    let report = run(provider, policy, input, validator).await;
+    meter.record_report(target.tenant_id, target.workflow, target.run_id, &report)?;
+    Ok(report)
 }

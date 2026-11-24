@@ -36,6 +36,9 @@ Group events into time blocks and decide the client and matter, with evidence an
 ## Calibration
 `calibration.rs` implements per-tenant confidence calibration (Isotonic PAVA and Platt scaling), threshold derivation against a precision floor and Wilson score confidence interval (failing closed when samples are insufficient or the floor is not cleared), rolling audit sampling checks, and reliability metrics (ECE, MCE, Brier score, log loss, and Markdown reliability diagrams).
 
+## Spend reporting
+`spend.rs` and `model_stages::attribute_with_models_metered` (`P3-12`) wire `mcp-host` Rand cost metering into `services/attribution`. `AttributionSpendTracker` records per-call micro-rand costs and block outcomes (`Proposed`, `Review`, `NoCandidates`) per `tenant_id`, producing `AttributionSpendSummary` reports with per-tier breakdowns, average cost per block, and Markdown summary tables.
+
 ## Non-goals
 - Does not post time (that is `time-ledger` policy)
 - Model calls only via `mcp-host` workflows with no tools

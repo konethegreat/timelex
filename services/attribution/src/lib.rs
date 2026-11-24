@@ -7,3 +7,4 @@
 
 pub mod calibration;
 pub mod model_stages;
+pub mod spend;

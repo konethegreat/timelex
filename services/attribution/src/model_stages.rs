@@ -17,8 +17,8 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use serde::Deserialize;
 use timelex_mcp_host::{
-    run, Call, Completion, CompletionRequest, ModelError, ModelProvider, Rand, ReviewReason, RunInput,
-    RunPolicy, Terminal, Validator, Verdict,
+    run, Call, Completion, CompletionRequest, MeterError, ModelError, ModelProvider, Rand, ReviewReason,
+    RunInput, RunPolicy, SpendMeter, Terminal, Validator, Verdict,
 };
 
 /// A reply is a choice, an abstention, or one of the two ways a reply is unusable.
@@ -61,6 +61,15 @@ pub enum Outcome {
         candidate_matter_ids: Vec<String>,
         report: FailureReport,
     },
+}
+
+impl Outcome {
+    /// Return the failure and cost report produced for this attribution attempt.
+    pub fn report(&self) -> &FailureReport {
+        match self {
+            Self::Proposed { report, .. } | Self::Review { report, .. } => report,
+        }
+    }
 }
 
 /// Why a block reached a human.
@@ -226,6 +235,25 @@ pub async fn attribute_with_models(
             report,
         },
     }
+}
+
+/// Ask the model ladder to choose a matter and meter every call into `meter` for `tenant_id`.
+///
+/// Validates `tenant_id` before any model call so an invalid caller cannot spend model budget.
+pub async fn attribute_with_models_metered(
+    provider: &dyn ModelProvider,
+    policy: &RunPolicy,
+    input: StageInput,
+    tenant_id: &str,
+    run_id: Option<&str>,
+    meter: &dyn SpendMeter,
+) -> Result<Outcome, MeterError> {
+    if tenant_id.trim().is_empty() {
+        return Err(MeterError::EmptyTenantId);
+    }
+    let outcome = attribute_with_models(provider, policy, input).await;
+    meter.record_calls(tenant_id, "attribution", run_id, &outcome.report().calls)?;
+    Ok(outcome)
 }
 
 enum Decision {

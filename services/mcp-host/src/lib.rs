@@ -29,6 +29,7 @@
 
 mod anthropic;
 mod ladder;
+mod metering;
 mod price;
 mod provider;
 mod rand;
@@ -37,12 +38,17 @@ mod vault;
 
 pub use anthropic::{AnthropicProvider, DEFAULT_BASE_URL};
 pub use ladder::{Ladder, TenantPolicy};
+pub use metering::{
+    format_tenant_spend_markdown, InMemorySpendMeter, MeterError, MeterTarget, MeteredCall, SpendMeter,
+    TenantSpendReport, TierSpend, WorkflowSpend,
+};
 pub use price::{Price, PriceList};
 pub use provider::{
     Completion, CompletionRequest, ModelCatalog, ModelError, ModelProvider, ModelTier, StopReason, Usage,
 };
 pub use rand::Rand;
 pub use run::{
-    run, Call, CallOutcome, Report, ReviewReason, RunInput, RunPolicy, Terminal, Validator, Verdict,
+    run, run_metered, Call, CallOutcome, Report, ReviewReason, RunInput, RunPolicy, Terminal, Validator,
+    Verdict,
 };
 pub use vault::{Lease, LeaseError, LeasePurpose, VaultKeySource};
