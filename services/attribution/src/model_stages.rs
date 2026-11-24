@@ -259,16 +259,43 @@ fn normalise(candidates: Vec<Candidate>) -> BTreeMap<String, Candidate> {
     unique
 }
 
+fn neutralize_closing_activity_tag(text: &str) -> String {
+    // Neutralise `</activity` case-insensitively so no tag variant can close `<activity>`.
+    let lower = text.to_ascii_lowercase();
+    let needle = "</activity";
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while let Some(pos) = lower[cursor..].find(needle) {
+        let abs = cursor + pos;
+        out.push_str(&text[cursor..abs]);
+        out.push_str("<\\/");
+        out.push_str(&text[abs + 2..abs + needle.len()]);
+        cursor = abs + needle.len();
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
+fn sanitize_single_line(text: &str) -> String {
+    let collapsed: String = text
+        .chars()
+        .map(|ch| if ch == '\r' || ch == '\n' { ' ' } else { ch })
+        .collect();
+    neutralize_closing_activity_tag(&collapsed)
+}
+
 fn candidates_prompt(activity: &str, candidates: &BTreeMap<String, Candidate>) -> String {
     let mut prompt = String::from("Candidates:\n");
     for candidate in candidates.values() {
         prompt.push_str(&format!(
             "- matter {} for client {}: {}\n",
-            candidate.matter_id, candidate.client_id, candidate.label
+            sanitize_single_line(&candidate.matter_id),
+            sanitize_single_line(&candidate.client_id),
+            sanitize_single_line(&candidate.label)
         ));
     }
     prompt.push_str("\n<activity>\n");
-    prompt.push_str(&activity.replace("</activity>", "<\\/activity>"));
+    prompt.push_str(&neutralize_closing_activity_tag(activity));
     prompt.push_str("\n</activity>\n\nReply with JSON only.");
     prompt
 }
