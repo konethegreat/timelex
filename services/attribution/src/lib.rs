@@ -5,4 +5,5 @@
 //! need a model and the failure report those stages pass forward. It is a library for now: the
 //! HTTP surface and the `attribution` schema arrive with the service, not with this increment.
 
+pub mod calibration;
 pub mod model_stages;
