@@ -77,6 +77,20 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
       - run: uv run python -m timelex_goldset check --corpus corpus
+  eval-harness:
+    name: Gate A evaluation harness (ruff, pytest, gate check)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: eval/harness
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+      - run: uv run python -m timelex_eval_harness check --report ../reports/latest-gate-a.json --synthetic-corpus ../synthetic/corpus --redteam-corpus ../redteam/corpus.json
   typescript:
     name: TypeScript SDK (build, contract types, tests)
     runs-on: ubuntu-latest

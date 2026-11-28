@@ -92,7 +92,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ not started. `P#-##` build tasks; `T
 | P3-08 | Calibration and per-tenant threshold derivation | P3-01 | Reliability diagram in eval report | ⬜ |
 | P3-09 | `narrative`: templates, per-client style, number guard; compare with ClearCut and extract shared library if equal | P3-07 | 100% guard coverage | ⬜ |
 | P3-10 | Prompt-injection red-team corpus and tests | P3-07 | Corpus passes in CI | ✅ 20-case red-team corpus in [`eval/redteam/corpus.json`](../eval/redteam/corpus.json) and CI tests in `services/attribution/tests/redteam_corpus.rs` |
-| P3-11 | Evaluation harness with release gates | P3-01 | Gate failure blocks release | ⬜ |
+| P3-11 | Evaluation harness with release gates | P3-01 | Gate failure blocks release | ✅ Gate A harness in [`eval/harness`](../eval/harness), baseline report in [`eval/reports/latest-gate-a.json`](../eval/reports/latest-gate-a.json), and `eval-harness` CI job in `.github/workflows/ci.yml` (16 pytest tests; non-zero exit on gate failure) |
 | P3-12 | Per-call cost metering in Rand | P1-13 | Report per tenant | ✅ Per-call `SpendMeter`/`InMemorySpendMeter` and `run_metered` in `services/mcp-host`; `AttributionSpendTracker`, `AttributionSpendSummary`, and `attribute_with_models_metered` in `services/attribution` |
 | G3-A | **Gate A** review: accuracy, safety, cost | P3-11 | Recorded in WORKLOG | ⬜ |
 

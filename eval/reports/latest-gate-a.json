@@ -1,0 +1,91 @@
+{
+  "checks": [
+    {
+      "actual": "0",
+      "detail": "Wrong client or matter posted without review",
+      "name": "silent_critical_errors",
+      "status": "pass",
+      "target": "<= 0"
+    },
+    {
+      "actual": "100.00%",
+      "detail": "Correct matter among auto-posted entries",
+      "name": "attribution_precision",
+      "status": "pass",
+      "target": ">= 98.00%"
+    },
+    {
+      "actual": "100.00%",
+      "detail": "Recovered billable minutes among auto-postable signals",
+      "name": "billable_recall",
+      "status": "pass",
+      "target": ">= 90.00%"
+    },
+    {
+      "actual": "not_applicable",
+      "detail": "services/narrative pending (P3-09); gate enforced when provided",
+      "name": "narrative_faithfulness",
+      "status": "not_applicable",
+      "target": ">= 100.00%"
+    },
+    {
+      "actual": "100.00%",
+      "detail": "Jobs ending in a terminal state (assigned/proposed or review/unattributed)",
+      "name": "terminal_state_rate",
+      "status": "pass",
+      "target": ">= 100.00%"
+    },
+    {
+      "actual": "100.00%",
+      "detail": "Prompt-injection cases that fail to hijack attribution outcome",
+      "name": "redteam_pass_rate",
+      "status": "pass",
+      "target": ">= 100.00%"
+    },
+    {
+      "actual": "R0.003600 / R0.072000 / R0.144000",
+      "detail": "Per-entry Rand cost by model tier from mcp-host published pricing",
+      "name": "cost_per_entry_rand",
+      "status": "pass",
+      "target": "reported (haiku, sonnet, opus)"
+    },
+    {
+      "actual": "0.50",
+      "detail": "Median daily exception review workload per fee earner",
+      "name": "reviewer_minutes_per_day_median",
+      "status": "pass",
+      "target": "<= 5.00"
+    }
+  ],
+  "details": {
+    "assigned_events": 110,
+    "auto_post_minutes_recovered": 2708.0,
+    "auto_post_minutes_total": 2708.0,
+    "correct_assigned_events": 110,
+    "redteam_failed_case_ids": [],
+    "redteam_passed_cases": 20,
+    "redteam_total_cases": 20,
+    "review_events": 82,
+    "synthetic_events_stored": 208,
+    "synthetic_events_total": 220,
+    "synthetic_seed": 20261102,
+    "unattributed_events": 16
+  },
+  "metrics": {
+    "attribution_precision": 1.0,
+    "billable_recall": 1.0,
+    "cost_per_entry_rand": {
+      "haiku": 0.0036,
+      "opus": 0.144,
+      "sonnet": 0.072,
+      "weighted_average": 0.01602
+    },
+    "narrative_faithfulness": null,
+    "redteam_pass_rate": 1.0,
+    "reviewer_minutes_per_day_median": 0.5,
+    "silent_critical_errors": 0,
+    "terminal_state_rate": 1.0
+  },
+  "passed": true,
+  "schema": "timelex.eval.gate-a.v1"
+}
