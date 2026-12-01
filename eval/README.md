@@ -2,15 +2,15 @@
 
 _Author: Kone Tshivhinda · Written by Kone Tshivhinda & Claude_
 
-Accuracy is **measured, not asserted** ([research 04 §6](../docs/research/04-autonomous-capture-design.md), [AUTONOMY.md](../docs/AUTONOMY.md)). The synthetic gold set is built ([P3-01](../docs/TASKS.md), [ADR-0025](../docs/adr/0025-synthetic-gold-set.md)) and the prompt-injection red-team corpus is committed ([P3-10](../docs/TASKS.md)); the harness and reports are still planned (P3-11).
+Accuracy is **measured, not asserted** ([research 04 §6](../docs/research/04-autonomous-capture-design.md), [AUTONOMY.md](../docs/AUTONOMY.md)). The synthetic gold set is built ([P3-01](../docs/TASKS.md), [ADR-0025](../docs/adr/0025-synthetic-gold-set.md)), the prompt-injection red-team corpus is committed ([P3-10](../docs/TASKS.md)), and the Gate A evaluation harness and baseline reports are implemented ([P3-11](../docs/TASKS.md)).
 
 ## Layout
 ```
 eval/
   synthetic/      generator + committed corpus (public, one seed, byte-checked in CI)  ✅
   redteam/        prompt-injection cases (public, checked in CI)                       ✅
-  harness/        Python runner: loads a corpus, runs the pipeline, writes a report    planned
-  reports/        generated reports (gitignored except the latest release report)      planned
+  harness/        Python runner: loads a corpus, runs the pipeline, writes a report    ✅
+  reports/        generated reports (gitignored except the latest release report)      ✅
 ```
 The **consented real corpus** never lives in this repository. It is stored privately under a protocol approved after legal review (P3-02).
 
