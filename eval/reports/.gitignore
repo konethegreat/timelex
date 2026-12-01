@@ -1,0 +1,6 @@
+# Ignore generated evaluation reports except the committed Gate A baseline.
+*.json
+*.md
+!latest-gate-a.json
+!latest-gate-a.md
+!.gitignore

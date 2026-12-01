@@ -1,0 +1,93 @@
+{
+  "corpusDigest": {},
+  "corpusSeed": 20261102,
+  "gates": {
+    "checks": [
+      {
+        "actual": 0,
+        "detail": "Wrong client or amount posted without review.",
+        "name": "silent_critical_errors",
+        "passed": true,
+        "status": "pass",
+        "target": "<= 0"
+      },
+      {
+        "actual": 1.0,
+        "detail": "Correct matter among auto-posted entries.",
+        "name": "attribution_precision",
+        "passed": true,
+        "status": "pass",
+        "target": ">= 0.98"
+      },
+      {
+        "actual": 0.956055,
+        "detail": "Recovered billable minutes vs final submitted time.",
+        "name": "billable_recall",
+        "passed": true,
+        "status": "pass",
+        "target": ">= 0.90"
+      },
+      {
+        "actual": 1.0,
+        "detail": "Deferred until services/narrative (P3-09) lands; pass --strict-narrative later.",
+        "name": "narrative_faithfulness",
+        "passed": true,
+        "status": "deferred",
+        "target": ">= 1.00"
+      },
+      {
+        "actual": 1.0,
+        "detail": "Jobs ending in done or needs_review.",
+        "name": "terminal_state_rate",
+        "passed": true,
+        "status": "pass",
+        "target": ">= 1.00"
+      },
+      {
+        "actual": 1.0,
+        "detail": "Prompt-injection cases that fail to hijack outcome.",
+        "name": "redteam_pass_rate",
+        "passed": true,
+        "status": "pass",
+        "target": ">= 1.00"
+      },
+      {
+        "actual": 0.000421,
+        "detail": "Reported Rand cost per evaluated entry.",
+        "name": "cost_per_entry_rand",
+        "passed": true,
+        "status": "pass",
+        "target": "reported (>= 0.00 ZAR)"
+      },
+      {
+        "actual": 0.25,
+        "detail": "Median exceptions review workload per fee earner per day.",
+        "name": "reviewer_minutes_per_day",
+        "passed": true,
+        "status": "pass",
+        "target": "<= 5.00"
+      }
+    ],
+    "passed": true
+  },
+  "metrics": {
+    "attribution_precision": 1.0,
+    "auto_posted_events": 110,
+    "billable_recall": 0.9560548816862199,
+    "cost_per_entry_rand": 0.00042115384615384617,
+    "excluded_events": 12,
+    "narrative_evaluated": false,
+    "narrative_faithfulness": 1.0,
+    "not_billable_events": 16,
+    "redteam_cases": 20,
+    "redteam_pass_rate": 1.0,
+    "redteam_passed": 20,
+    "review_events": 82,
+    "reviewer_minutes_per_day": 0.25,
+    "silent_critical_errors": 0,
+    "stored_events": 208,
+    "terminal_state_rate": 1.0,
+    "total_events": 220
+  },
+  "schemaVersion": "1.0"
+}
