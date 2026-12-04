@@ -25,9 +25,9 @@ Write fee-ready narratives that cite evidence and cannot invent numbers.
 - **Events consumed:** `attribution.proposed`
 
 ## Non-goals
-- Shares the *pattern* with ClearCut; extraction into a common library happens only when both implementations match (ADR-0008)
+- Shares the *pattern* with ClearCut; implemented service-locally in Phase 3 without a shared-library extraction or ClearCut crate dependency (ADR-0008, ADR-0031)
 
 ## Run
 Not runnable yet. See [TASKS.md](../../docs/TASKS.md) for the tasks that create it.
 
-See also: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), [ADR-0001](../../docs/adr/0001-service-boundaries-and-contract-first.md).
+See also: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), [ADR-0001](../../docs/adr/0001-service-boundaries-and-contract-first.md), [ADR-0031](../../docs/adr/0031-clearcut-narrative-overlap-and-service-local-boundary.md).
