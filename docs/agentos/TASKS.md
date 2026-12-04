@@ -14,7 +14,7 @@ Ordered single-PR tasks mapped to [docs/agentos/PHASES.md](PHASES.md) and aligne
 - [x] Implement the evaluation harness with Gate A release gates in `eval/` and wire it into `.github/workflows/ci.yml` (`P3-11`).
 
 ## Phase 3: Narrative Service and Number Guard
-- [ ] Research ClearCut narrative overlap and record the shared-library vs service-local decision in an ADR (`P3-09`).
+- [x] Research ClearCut narrative overlap and record the shared-library vs service-local decision in an ADR (`P3-09`).
 - [ ] Scaffold `services/narrative` with `tools/new-service`, OpenAPI contract, health/meta endpoints, and RLS schema.
 - [ ] Implement deterministic narrative templates, per-client style config, and the strict number guard with adversarial unit tests.
 - [ ] Add `narrative` contract examples to `crates/timelex-types` and verify `@timelex/sdk` with `npm run check:sdk`.
