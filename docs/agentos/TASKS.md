@@ -15,7 +15,7 @@ Ordered single-PR tasks mapped to [docs/agentos/PHASES.md](PHASES.md) and aligne
 
 ## Phase 3: Narrative Service and Number Guard
 - [ ] Research ClearCut narrative overlap and record the shared-library vs service-local decision in an ADR (`P3-09`).
-- [ ] Scaffold `services/narrative` with `tools/new-service`, OpenAPI contract, health/meta endpoints, and RLS schema.
+- [x] Scaffold `services/narrative` with `tools/new-service`, OpenAPI contract, health/meta endpoints, and RLS schema.
 - [ ] Implement deterministic narrative templates, per-client style config, and the strict number guard with adversarial unit tests.
 - [ ] Add `narrative` contract examples to `crates/timelex-types` and verify `@timelex/sdk` with `npm run check:sdk`.
 
