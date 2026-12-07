@@ -13,6 +13,11 @@ export type {
   paths as IdentityPaths,
 } from "./generated/identity.js";
 export type {
+  components as NarrativeComponents,
+  operations as NarrativeOperations,
+  paths as NarrativePaths,
+} from "./generated/narrative.js";
+export type {
   components as VaultComponents,
   operations as VaultOperations,
   paths as VaultPaths,

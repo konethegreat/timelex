@@ -1,0 +1,22 @@
+{
+  "candidateText": "2026-10-20: Corresponded with client regarding draft lease agreement (8 min).",
+  "citedEventIds": [
+    "ae_819918eaf3953eb60573f889187a7b92"
+  ],
+  "evidenceEventIds": [
+    "ae_819918eaf3953eb60573f889187a7b92"
+  ],
+  "evidenceTexts": [
+    "Sent draft lease agreement for urgent review on 2026-10-20 (8 min)."
+  ],
+  "dates": [
+    "2026-10-20"
+  ],
+  "durationsSeconds": [
+    480
+  ],
+  "allowedUnits": [
+    2
+  ],
+  "clientId": "cl_demo0001"
+}
