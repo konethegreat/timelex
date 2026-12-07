@@ -148,6 +148,30 @@ impl Store {
         Ok(rows)
     }
 
+    /// Fetch one active narrative template by `template_key` for the caller's firm.
+    pub async fn get_active_template_by_key(
+        &self,
+        actor: Actor,
+        template_key: &str,
+    ) -> Result<Option<NarrativeTemplate>, StoreError> {
+        let template_key = template_key.trim();
+        if !is_valid_key(template_key) {
+            return Err(StoreError::Invalid(
+                "templateKey must be 1 to 64 safe identifier characters",
+            ));
+        }
+        let mut tx = self.pool.begin(actor.tenant).await?;
+        let row = sqlx::query_as::<_, NarrativeTemplate>(
+            "SELECT id, activity_kind, template_key, pattern, active, created_at, updated_at \
+             FROM narrative.templates WHERE template_key = $1 AND active = true",
+        )
+        .bind(template_key)
+        .fetch_optional(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(row)
+    }
+
     /// Create a narrative template for the caller's firm.
     pub async fn create_template(
         &self,
@@ -235,7 +259,12 @@ impl Store {
         if !(40..=2000).contains(&input.max_length) {
             return Err(StoreError::Invalid("maxLength must be between 40 and 2000"));
         }
-        let mut prohibited = Vec::with_capacity(input.prohibited_terms.len());
+        if input.prohibited_terms.len() > 100 {
+            return Err(StoreError::Invalid(
+                "prohibitedTerms must contain at most 100 entries",
+            ));
+        }
+        let mut prohibited = Vec::new();
         for term in &input.prohibited_terms {
             let trimmed = term.trim();
             if trimmed.is_empty() || trimmed.chars().count() > 100 {
