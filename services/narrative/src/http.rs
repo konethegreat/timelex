@@ -22,9 +22,13 @@ use timelex_identity::Permission;
 use uuid::Uuid;
 
 use crate::error::StoreError;
+use crate::guard::{check_number_guard, GuardEvidence};
 use crate::store::{
-    Actor, ClientStyle, NarrativeRecord, NarrativeTemplate, NewNarrativeTemplate, PutClientStyle, Store,
+    Actor, ClientStyle, NarrativeRecord, NarrativeTemplate, NewNarrativeRecord, NewNarrativeTemplate,
+    PutClientStyle, Store,
 };
+use crate::style::{check_style, ClientStyleConfig};
+use crate::templates::{generate_narrative, ActivityKind, NarrativeInput};
 use crate::NARRATIVE_CONTRACT_VERSION;
 
 /// Largest request body accepted (also enforced at the gateway).
@@ -47,7 +51,14 @@ pub fn router(store: Store, verifier: Verifier) -> Router {
             "/v1/client-styles/{client_id}",
             get(get_client_style).put(put_client_style),
         )
-        .route("/v1/narratives", get(list_narratives))
+        .route(
+            "/v1/narratives",
+            get(list_narratives).post(generate_narrative_handler),
+        )
+        .route(
+            "/v1/narratives/check",
+            axum::routing::post(check_narrative_handler),
+        )
         .fallback(|| async { ApiError::NotFound })
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(AppState {
@@ -325,6 +336,60 @@ impl From<&NarrativeRecord> for NarrativeJson {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct GenerateNarrativeBody {
+    matter_id: String,
+    client_id: String,
+    activity_kind: String,
+    date: String,
+    duration_seconds: u64,
+    cited_event_ids: Vec<String>,
+    #[serde(default)]
+    matter_reference: Option<String>,
+    #[serde(default)]
+    subject_title: Option<String>,
+    #[serde(default)]
+    document_title: Option<String>,
+    #[serde(default)]
+    participants: Vec<String>,
+    #[serde(default)]
+    evidence_texts: Vec<String>,
+    #[serde(default)]
+    template_key: Option<String>,
+    #[serde(default)]
+    candidate_text: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct CheckNarrativeBody {
+    candidate_text: String,
+    cited_event_ids: Vec<String>,
+    evidence_event_ids: Vec<String>,
+    #[serde(default)]
+    evidence_texts: Vec<String>,
+    #[serde(default)]
+    dates: Vec<String>,
+    #[serde(default)]
+    durations_seconds: Vec<u64>,
+    #[serde(default)]
+    allowed_units: Vec<u64>,
+    #[serde(default)]
+    client_id: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckNarrativeResponseJson {
+    passed: bool,
+    guard_passed: bool,
+    style_passed: bool,
+    checked_tokens: usize,
+    violations: Vec<String>,
+    style_violations: Vec<String>,
+}
+
 // ---------- handlers ----------
 
 async fn health(State(state): State<AppState>) -> Result<Json<serde_json::Value>, ApiError> {
@@ -416,6 +481,125 @@ async fn list_narratives(
     Ok(Json(rows.iter().map(NarrativeJson::from).collect()))
 }
 
+async fn generate_narrative_handler(
+    State(state): State<AppState>,
+    caller: Verified,
+    Body(body): Body<GenerateNarrativeBody>,
+) -> Result<(StatusCode, Json<NarrativeJson>), ApiError> {
+    let actor = caller.require_principal(Permission::TimeWrite)?;
+    let activity_kind = ActivityKind::parse(&body.activity_kind)
+        .ok_or_else(|| ApiError::BadRequest("unknown activityKind".into()))?;
+    if body.cited_event_ids.is_empty() {
+        return Err(ApiError::BadRequest(
+            "at least one citedEventId is required".into(),
+        ));
+    }
+    if body.date.trim().len() != 10 {
+        return Err(ApiError::BadRequest("date must be YYYY-MM-DD".into()));
+    }
+    if let Some(candidate) = &body.candidate_text {
+        let len = candidate.trim().chars().count();
+        if len == 0 || len > 2000 {
+            return Err(ApiError::BadRequest(
+                "candidateText must be 1 to 2000 characters".into(),
+            ));
+        }
+    }
+
+    let style = match state.store.get_client_style(actor, &body.client_id).await {
+        Ok(row) => ClientStyleConfig::from(&row),
+        Err(StoreError::NotFound) => ClientStyleConfig::default(),
+        Err(err) => return Err(err.into()),
+    };
+
+    let custom_pattern = if let Some(key) = body.template_key.as_deref() {
+        state
+            .store
+            .get_active_template_by_key(actor, key)
+            .await?
+            .map(|t| t.pattern)
+    } else {
+        None
+    };
+
+    let generated = generate_narrative(
+        &NarrativeInput {
+            matter_id: body.matter_id.clone(),
+            client_id: body.client_id.clone(),
+            activity_kind,
+            date: body.date,
+            duration_seconds: body.duration_seconds,
+            cited_event_ids: body.cited_event_ids.clone(),
+            matter_reference: body.matter_reference,
+            subject_title: body.subject_title,
+            document_title: body.document_title,
+            participants: body.participants,
+            evidence_texts: body.evidence_texts,
+            template_key: body.template_key,
+            candidate_text: body.candidate_text,
+        },
+        &style,
+        custom_pattern.as_deref(),
+    );
+
+    let row = state
+        .store
+        .create_narrative(
+            actor,
+            NewNarrativeRecord {
+                matter_id: body.matter_id,
+                client_id: body.client_id,
+                template_key: generated.template_key,
+                rendered_text: generated.rendered_text,
+                cited_event_ids: body.cited_event_ids,
+                guard_passed: generated.guard_passed,
+                fallback_used: generated.fallback_used,
+            },
+        )
+        .await?;
+
+    Ok((StatusCode::CREATED, Json(NarrativeJson::from(&row))))
+}
+
+async fn check_narrative_handler(
+    State(state): State<AppState>,
+    caller: Verified,
+    Body(body): Body<CheckNarrativeBody>,
+) -> Result<Json<CheckNarrativeResponseJson>, ApiError> {
+    let actor = caller.require_principal(Permission::TimeRead)?;
+    let style = if let Some(client_id) = body.client_id.as_deref() {
+        match state.store.get_client_style(actor, client_id).await {
+            Ok(row) => ClientStyleConfig::from(&row),
+            Err(StoreError::NotFound) => ClientStyleConfig::default(),
+            Err(err) => return Err(err.into()),
+        }
+    } else {
+        ClientStyleConfig::default()
+    };
+
+    let guard_report = check_number_guard(
+        &body.candidate_text,
+        &GuardEvidence {
+            cited_event_ids: body.cited_event_ids,
+            evidence_event_ids: body.evidence_event_ids,
+            evidence_texts: body.evidence_texts,
+            dates: body.dates,
+            durations_seconds: body.durations_seconds,
+            allowed_units: body.allowed_units,
+        },
+    );
+    let style_report = check_style(&body.candidate_text, &style);
+
+    Ok(Json(CheckNarrativeResponseJson {
+        passed: guard_report.passed && style_report.passed,
+        guard_passed: guard_report.passed,
+        style_passed: style_report.passed,
+        checked_tokens: guard_report.checked_tokens,
+        violations: guard_report.violations,
+        style_violations: style_report.violations,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body as HttpBody;
@@ -504,5 +688,77 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn check_narrative_route_enforces_guard_offline() {
+        let (app, signer) = offline_router();
+        let read_token = signer
+            .sign(
+                "narrative",
+                &Caller::Principal(Principal {
+                    tenant: TenantId::from_uuid(Uuid::new_v4()),
+                    user: UserId::from_uuid(Uuid::new_v4()),
+                    key: ApiKeyId::from_uuid(Uuid::new_v4()),
+                    permissions: [Permission::TimeRead].into_iter().collect(),
+                }),
+            )
+            .unwrap();
+
+        let ok_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/v1/narratives/check")
+                    .header(header::AUTHORIZATION, format!("Bearer {read_token}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(HttpBody::from(
+                        json!({
+                            "candidateText": "Conducted telephone conference on 2026-12-04 (0.3 h).",
+                            "citedEventIds": ["evt-1"],
+                            "evidenceEventIds": ["evt-1"],
+                            "dates": ["2026-12-04"],
+                            "durationsSeconds": [1080]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_res.status(), StatusCode::OK);
+        let ok_bytes = ok_res.into_body().collect().await.unwrap().to_bytes();
+        let ok_json: serde_json::Value = serde_json::from_slice(&ok_bytes).unwrap();
+        assert_eq!(ok_json["passed"], true);
+        assert_eq!(ok_json["guardPassed"], true);
+        assert_eq!(ok_json["stylePassed"], true);
+
+        let bad_res = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/v1/narratives/check")
+                    .header(header::AUTHORIZATION, format!("Bearer {read_token}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(HttpBody::from(
+                        json!({
+                            "candidateText": "Conducted telephone conference on 2026-12-04 (2.5 h).",
+                            "citedEventIds": ["evt-1"],
+                            "evidenceEventIds": ["evt-1"],
+                            "dates": ["2026-12-04"],
+                            "durationsSeconds": [1080]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_res.status(), StatusCode::OK);
+        let bad_bytes = bad_res.into_body().collect().await.unwrap().to_bytes();
+        let bad_json: serde_json::Value = serde_json::from_slice(&bad_bytes).unwrap();
+        assert_eq!(bad_json["passed"], false);
+        assert_eq!(bad_json["guardPassed"], false);
     }
 }

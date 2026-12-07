@@ -4,7 +4,7 @@ _Author: Kone Tshivhinda · Written by Kone Tshivhinda & Claude_
 
 | | |
 |---|---|
-| **Status** | Scaffolded (OpenAPI, `/health`, `/v1/meta`, RLS schema) |
+| **Status** | Implemented (templates, per-client style config, strict number guard, OpenAPI, RLS schema) |
 | **Language** | Rust |
 | **Phase** | 3 |
 | **Owns data** | `narrative` schema: `templates`, `client_styles`, `narratives` |
@@ -27,8 +27,11 @@ authentication, tenancy and health end to end, not to be a product feature.
 
 ## Contract
 - **OpenAPI:** [`contracts/openapi/narrative.v1.yaml`](../../contracts/openapi/narrative.v1.yaml)
-- **REST:** `GET /health`, `GET /v1/meta`, `GET/POST /v1/templates`, `GET/PUT /v1/client-styles/{clientId}`, `GET /v1/narratives`
+- **REST:** `GET /health`, `GET /v1/meta`, `GET/POST /v1/templates`, `GET/PUT /v1/client-styles/{clientId}`, `GET/POST /v1/narratives`, `POST /v1/narratives/check`
 - **ADR:** ADR-0031 (P3-09, service-local implementation in Phase 3 without `clearcut-core` dependency)
+
+## Non-goals
+- Shares the *pattern* with ClearCut; implemented service-locally in Phase 3 without a shared-library extraction or ClearCut crate dependency (ADR-0008, ADR-0031)
 
 ## Run the tests
 Need a throwaway Postgres: see [deploy/postgres/README.md](../../deploy/postgres/README.md).
@@ -61,4 +64,4 @@ environment, never in a file in the repository. Apply migrations first with
    run in the development stack.
 4. Keep the generated tests: they are the cheapest proof that the next change did not break tenancy.
 
-See also: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), [ADR-0001](../../docs/adr/0001-service-boundaries-and-contract-first.md).
+See also: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), [ADR-0001](../../docs/adr/0001-service-boundaries-and-contract-first.md), [ADR-0031](../../docs/adr/0031-clearcut-narrative-overlap-and-service-local-boundary.md).
