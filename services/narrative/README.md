@@ -64,4 +64,4 @@ environment, never in a file in the repository. Apply migrations first with
    run in the development stack.
 4. Keep the generated tests: they are the cheapest proof that the next change did not break tenancy.
 
-See also: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), [ADR-0001](../../docs/adr/0001-service-boundaries-and-contract-first.md), [ADR-0031](../../docs/adr/0031-clearcut-narrative-overlap-and-service-local-boundary.md).
+See also: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), [ADR-0001](../../docs/adr/0001-service-boundaries-and-contract-first.md), ADR-0031.
