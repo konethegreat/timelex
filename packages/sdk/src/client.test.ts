@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { TimeLexClient, TimeLexError } from "./client.js";
+import type { NarrativeComponents } from "./index.js";
 import type { ActivityEvent } from "./types.js";
 
 function serve(handler: Parameters<typeof createServer>[1]) {
@@ -76,4 +77,31 @@ test("golden contract example has the keys the TypeScript type expects", () => {
     assert.ok(key in event, `missing ${key}`);
   }
   assert.match(event.schemaVersion, /^1\.\d+$/);
+});
+
+test("narrative contract examples match generated TypeScript schema types", () => {
+  const load = (name: string) =>
+    JSON.parse(
+      readFileSync(fileURLToPath(new URL(`../../../contracts/examples/${name}`, import.meta.url)), "utf8"),
+    );
+
+  const genReq = load("narrative-generate-request.v1.0.json") as NarrativeComponents["schemas"]["GenerateNarrativeRequest"];
+  for (const key of ["matterId", "clientId", "activityKind", "date", "durationSeconds", "citedEventIds"]) {
+    assert.ok(key in genReq, `missing ${key}`);
+  }
+
+  const genResp = load("narrative-generate-response.v1.0.json") as NarrativeComponents["schemas"]["Narrative"];
+  for (const key of ["id", "matterId", "clientId", "templateKey", "renderedText", "citedEventIds", "guardPassed", "fallbackUsed", "createdAt"]) {
+    assert.ok(key in genResp, `missing ${key}`);
+  }
+
+  const checkReq = load("narrative-check-request.v1.0.json") as NarrativeComponents["schemas"]["CheckNarrativeRequest"];
+  for (const key of ["candidateText", "citedEventIds", "evidenceEventIds"]) {
+    assert.ok(key in checkReq, `missing ${key}`);
+  }
+
+  const checkResp = load("narrative-check-response.v1.0.json") as NarrativeComponents["schemas"]["CheckNarrativeResponse"];
+  for (const key of ["passed", "guardPassed", "stylePassed", "checkedTokens", "violations", "styleViolations"]) {
+    assert.ok(key in checkResp, `missing ${key}`);
+  }
 });

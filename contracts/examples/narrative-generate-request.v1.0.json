@@ -1,0 +1,20 @@
+{
+  "matterId": "mt_demo0001",
+  "clientId": "cl_demo0001",
+  "activityKind": "email_sent",
+  "date": "2026-10-20",
+  "durationSeconds": 480,
+  "citedEventIds": [
+    "ae_819918eaf3953eb60573f889187a7b92"
+  ],
+  "matterReference": "2026-ACME-001",
+  "subjectTitle": "Draft lease agreement - urgent review",
+  "participants": [
+    "counsel@client.example",
+    "partner@firm.example"
+  ],
+  "evidenceTexts": [
+    "Sent draft lease agreement for urgent review on 2026-10-20 (8 min)."
+  ],
+  "templateKey": "default.email_sent"
+}

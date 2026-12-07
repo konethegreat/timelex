@@ -17,7 +17,7 @@ Ordered single-PR tasks mapped to [docs/agentos/PHASES.md](PHASES.md) and aligne
 - [x] Research ClearCut narrative overlap and record the shared-library vs service-local decision in an ADR (`P3-09`).
 - [x] Scaffold `services/narrative` with `tools/new-service`, OpenAPI contract, health/meta endpoints, and RLS schema.
 - [x] Implement deterministic narrative templates, per-client style config, and the strict number guard with adversarial unit tests.
-- [ ] Add `narrative` contract examples to `crates/timelex-types` and verify `@timelex/sdk` with `npm run check:sdk`.
+- [x] Add `narrative` contract examples to `crates/timelex-types` and verify `@timelex/sdk` with `npm run check:sdk`.
 
 ## Phase 4: Platform Wiring and Gateway MCP Routing
 - [ ] Add `POST /mcp` routing in `services/gateway` and test end-to-end MCP tool dispatch via `crates/timelex-mcp` (`P1-15`).

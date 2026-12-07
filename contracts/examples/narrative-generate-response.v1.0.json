@@ -1,0 +1,13 @@
+{
+  "id": "0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b",
+  "matterId": "mt_demo0001",
+  "clientId": "cl_demo0001",
+  "templateKey": "default.email_sent",
+  "renderedText": "2026-10-20 [2026-ACME-001]: Drafted and sent email regarding Draft lease agreement - urgent review to counsel@client.example, partner@firm.example (0.1 h).",
+  "citedEventIds": [
+    "ae_819918eaf3953eb60573f889187a7b92"
+  ],
+  "guardPassed": true,
+  "fallbackUsed": false,
+  "createdAt": "2026-10-20T08:20:05Z"
+}

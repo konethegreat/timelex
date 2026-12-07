@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
+pub mod narrative;
+pub use narrative::*;
+
 /// Contract version implemented by this crate.
 pub const ACTIVITY_EVENT_SCHEMA_VERSION: &str = "1.0";
 
