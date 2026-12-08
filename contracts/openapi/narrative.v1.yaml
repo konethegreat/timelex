@@ -1,0 +1,438 @@
+# Written by Kone Tshivhinda & Claude
+# Narrative service contract v1 (draft 0.1.0). Contract-first: this file leads the code (ADR-0001).
+# Design: ADR-0031 (service-local narrative templates, per-client style config, and strict number guard).
+openapi: 3.1.0
+info:
+  title: TimeLex Narrative
+  version: 0.1.0
+  summary: Fee-ready narrative generation, per-client style config, and strict number guard (pre-alpha).
+  description: |
+    Pre-alpha. The narrative service turns attributed activity blocks into fee-ready time-entry
+    narratives that cite evidence and cannot invent numbers (ADR-0031).
+
+    **Service-local boundary.** Per ADR-0031 (P3-09), `services/narrative` owns its own deterministic
+    templates, per-client style rules, and pure-Rust number guard in Phase 3 without depending on
+    `clearcut-core`.
+
+    **Callers.** Only the gateway reaches this service, over a private interface, with an *internal
+    token* signed by the gateway (ADR-0012). `/health` and `/v1/meta` are open on the private
+    interface. Template and style writes require `settings:manage`; reads require `time:read`;
+    narrative generation requires `time:write`.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: http://127.0.0.1:8085
+    description: Local development (private interface; the gateway fronts this later)
+tags:
+  - name: system
+    description: Liveness and build/contract metadata.
+  - name: templates
+    description: Deterministic narrative templates per activity kind.
+  - name: styles
+    description: Per-client narrative style and prohibited-wording rules.
+  - name: narratives
+    description: Generated narratives and number-guard checks.
+paths:
+  /health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Liveness and database reachability
+      description: Answers 200 when the service is up and can reach its database, otherwise 503.
+      security: []
+      responses:
+        "200":
+          description: Up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+        "503":
+          description: The database cannot be reached.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /v1/meta:
+    get:
+      tags: [system]
+      operationId: getMeta
+      summary: Build and contract metadata
+      description: Returns the service name, crate version, stage, and supported contract versions.
+      security: []
+      responses:
+        "200":
+          description: Metadata.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Meta" }
+  /v1/templates:
+    get:
+      tags: [templates]
+      operationId: listTemplates
+      summary: List narrative templates
+      security: [{ internalToken: [] }]
+      x-required-kind: principal
+      x-required-permission: time:read
+      responses:
+        "200":
+          description: The firm's narrative templates.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NarrativeTemplate" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      tags: [templates]
+      operationId: createTemplate
+      summary: Create a narrative template
+      security: [{ internalToken: [] }]
+      x-required-kind: principal
+      x-required-permission: settings:manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewNarrativeTemplate" }
+      responses:
+        "201":
+          description: Template created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NarrativeTemplate" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/client-styles/{clientId}:
+    get:
+      tags: [styles]
+      operationId: getClientStyle
+      summary: Get per-client narrative style config
+      security: [{ internalToken: [] }]
+      x-required-kind: principal
+      x-required-permission: time:read
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        "200":
+          description: Client style configuration.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClientStyle" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    put:
+      tags: [styles]
+      operationId: putClientStyle
+      summary: Upsert per-client narrative style config
+      security: [{ internalToken: [] }]
+      x-required-kind: principal
+      x-required-permission: settings:manage
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutClientStyle" }
+      responses:
+        "200":
+          description: Client style configuration updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClientStyle" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/narratives:
+    get:
+      tags: [narratives]
+      operationId: listNarratives
+      summary: List generated narratives
+      security: [{ internalToken: [] }]
+      x-required-kind: principal
+      x-required-permission: time:read
+      responses:
+        "200":
+          description: The firm's generated narratives.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Narrative" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      tags: [narratives]
+      operationId: generateNarrative
+      summary: Generate a deterministic or guarded narrative
+      security: [{ internalToken: [] }]
+      x-required-kind: principal
+      x-required-permission: time:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenerateNarrativeRequest" }
+      responses:
+        "201":
+          description: Narrative generated and persisted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Narrative" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/narratives/check:
+    post:
+      tags: [narratives]
+      operationId: checkNarrative
+      summary: Check candidate narrative text against the strict number guard and style rules
+      security: [{ internalToken: [] }]
+      x-required-kind: principal
+      x-required-permission: time:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CheckNarrativeRequest" }
+      responses:
+        "200":
+          description: Guard and style check result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckNarrativeResponse" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      bearerFormat: EdDSA JWT
+      description: Internal token signed by the gateway (ADR-0012).
+  schemas:
+    Meta:
+      type: object
+      required: [name, version, stage, contracts]
+      properties:
+        name: { type: string }
+        version: { type: string }
+        stage: { type: string, enum: [pre-alpha, alpha, beta, stable] }
+        contracts:
+          type: object
+          required: [narrative, activityEvent]
+          properties:
+            narrative: { type: string }
+            activityEvent: { type: string }
+    NarrativeTemplate:
+      type: object
+      required: [id, activityKind, templateKey, pattern, active, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        activityKind: { type: string }
+        templateKey: { type: string, minLength: 1, maxLength: 64 }
+        pattern: { type: string, minLength: 1, maxLength: 1000 }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    NewNarrativeTemplate:
+      type: object
+      required: [activityKind, templateKey, pattern]
+      properties:
+        activityKind:
+          type: string
+          enum:
+            - email_sent
+            - email_received
+            - meeting
+            - call
+            - document_edit
+            - document_view
+            - web_research
+            - desktop_focus
+            - manual_entry
+        templateKey: { type: string, minLength: 1, maxLength: 64 }
+        pattern: { type: string, minLength: 1, maxLength: 1000 }
+        active: { type: boolean, default: true }
+    ClientStyle:
+      type: object
+      required: [clientId, tone, maxLength, prohibitedTerms, preferActiveVoice, updatedAt]
+      properties:
+        clientId: { type: string, minLength: 1, maxLength: 64 }
+        tone: { type: string, enum: [formal, concise, detailed] }
+        maxLength: { type: integer, minimum: 40, maximum: 2000 }
+        prohibitedTerms:
+          type: array
+          items: { type: string }
+        preferActiveVoice: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+    PutClientStyle:
+      type: object
+      required: [tone, maxLength, prohibitedTerms, preferActiveVoice]
+      properties:
+        tone: { type: string, enum: [formal, concise, detailed] }
+        maxLength: { type: integer, minimum: 40, maximum: 2000 }
+        prohibitedTerms:
+          type: array
+          items: { type: string }
+        preferActiveVoice: { type: boolean }
+    Narrative:
+      type: object
+      required: [id, matterId, clientId, templateKey, renderedText, citedEventIds, guardPassed, fallbackUsed, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        matterId: { type: string }
+        clientId: { type: string }
+        templateKey: { type: string }
+        renderedText: { type: string }
+        citedEventIds:
+          type: array
+          items: { type: string }
+        guardPassed: { type: boolean }
+        fallbackUsed: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    ActivityKind:
+      type: string
+      enum:
+        - email_sent
+        - email_received
+        - meeting
+        - call
+        - document_edit
+        - document_view
+        - web_research
+        - desktop_focus
+        - manual_entry
+    GenerateNarrativeRequest:
+      type: object
+      required: [matterId, clientId, activityKind, date, durationSeconds, citedEventIds]
+      properties:
+        matterId: { type: string, minLength: 1, maxLength: 64 }
+        clientId: { type: string, minLength: 1, maxLength: 64 }
+        activityKind: { $ref: "#/components/schemas/ActivityKind" }
+        date: { type: string, format: date }
+        durationSeconds: { type: integer, minimum: 0 }
+        citedEventIds:
+          type: array
+          minItems: 1
+          items: { type: string }
+        matterReference: { type: string }
+        subjectTitle: { type: string }
+        documentTitle: { type: string }
+        participants:
+          type: array
+          items: { type: string }
+        evidenceTexts:
+          type: array
+          items: { type: string }
+        templateKey: { type: string, minLength: 1, maxLength: 64 }
+        candidateText: { type: string, minLength: 1, maxLength: 2000 }
+    CheckNarrativeRequest:
+      type: object
+      required: [candidateText, citedEventIds, evidenceEventIds]
+      properties:
+        candidateText: { type: string, minLength: 1, maxLength: 2000 }
+        citedEventIds:
+          type: array
+          items: { type: string }
+        evidenceEventIds:
+          type: array
+          items: { type: string }
+        evidenceTexts:
+          type: array
+          items: { type: string }
+        dates:
+          type: array
+          items: { type: string, format: date }
+        durationsSeconds:
+          type: array
+          items: { type: integer, minimum: 0 }
+        allowedUnits:
+          type: array
+          items: { type: integer, minimum: 0 }
+        clientId: { type: string, minLength: 1, maxLength: 64 }
+    CheckNarrativeResponse:
+      type: object
+      required: [passed, guardPassed, stylePassed, checkedTokens, violations, styleViolations]
+      properties:
+        passed: { type: boolean }
+        guardPassed: { type: boolean }
+        stylePassed: { type: boolean }
+        checkedTokens: { type: integer, minimum: 0 }
+        violations:
+          type: array
+          items: { type: string }
+        styleViolations:
+          type: array
+          items: { type: string }
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+  responses:
+    Invalid:
+      description: Malformed request or validation failure.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthenticated:
+      description: Missing or invalid internal token.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: Caller lacks the required token kind or permission.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: Resource not found in the caller's firm.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: Duplicate key within the caller's firm.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    TooLarge:
+      description: Request body exceeds the 64 KiB limit.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unavailable:
+      description: Database unavailable.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
