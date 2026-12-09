@@ -1,0 +1,20 @@
+{
+  "matterId": "mt_demo0001",
+  "clientId": "cl_demo0001",
+  "activityKind": "document_edit",
+  "date": "2026-12-04",
+  "durationSeconds": 1080,
+  "citedEventIds": [
+    "ae_3f9c1b7a5d2e48a0b6c4d1e2f3a49587"
+  ],
+  "matterReference": "MAT-2026-01",
+  "subjectTitle": "Draft settlement agreement",
+  "documentTitle": "Settlement_Agreement_v2.docx",
+  "participants": [
+    "fee.earner@example-firm.test"
+  ],
+  "evidenceTexts": [
+    "Settlement_Agreement_v2.docx"
+  ],
+  "templateKey": "default.document_edit"
+}

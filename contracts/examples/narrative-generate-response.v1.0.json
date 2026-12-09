@@ -1,0 +1,13 @@
+{
+  "id": "0193a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b",
+  "matterId": "mt_demo0001",
+  "clientId": "cl_demo0001",
+  "templateKey": "default.document_edit",
+  "renderedText": "Edited Settlement_Agreement_v2.docx on 2026-12-04 (0.3 h, MAT-2026-01).",
+  "citedEventIds": [
+    "ae_3f9c1b7a5d2e48a0b6c4d1e2f3a49587"
+  ],
+  "guardPassed": true,
+  "fallbackUsed": false,
+  "createdAt": "2026-12-04T10:15:00Z"
+}

@@ -1,0 +1,22 @@
+{
+  "candidateText": "Reviewed Settlement_Agreement_v2.docx on 2026-12-04 for 0.3 h (3 units).",
+  "citedEventIds": [
+    "ae_3f9c1b7a5d2e48a0b6c4d1e2f3a49587"
+  ],
+  "evidenceEventIds": [
+    "ae_3f9c1b7a5d2e48a0b6c4d1e2f3a49587"
+  ],
+  "evidenceTexts": [
+    "Settlement_Agreement_v2.docx"
+  ],
+  "dates": [
+    "2026-12-04"
+  ],
+  "durationsSeconds": [
+    1080
+  ],
+  "allowedUnits": [
+    3
+  ],
+  "clientId": "cl_demo0001"
+}

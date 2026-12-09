@@ -1,0 +1,11 @@
+{
+  "clientId": "cl_demo0001",
+  "tone": "formal",
+  "maxLength": 500,
+  "prohibitedTerms": [
+    "automated",
+    "AI"
+  ],
+  "preferActiveVoice": true,
+  "updatedAt": "2026-12-04T09:00:00Z"
+}

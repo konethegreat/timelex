@@ -1,0 +1,9 @@
+{
+  "id": "0193a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5c",
+  "activityKind": "document_edit",
+  "templateKey": "default.document_edit",
+  "pattern": "Edited {document} on {date} ({duration}, {matter}).",
+  "active": true,
+  "createdAt": "2026-12-04T08:30:00Z",
+  "updatedAt": "2026-12-04T08:30:00Z"
+}
