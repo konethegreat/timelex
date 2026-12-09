@@ -290,7 +290,7 @@ async fn db_env() -> Option<DbEnv> {
     })
     .await?;
     let (_, tenants) = db.service_pool().await;
-    let now = datetime!(2026-12-09 12:00:00 UTC);
+    let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
     let clock = TestClock::new(now);
     let store = CaptureStore::with_clock(tenants, clock.clock());
     let keys = generate_keypair().unwrap();
