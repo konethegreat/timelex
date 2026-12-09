@@ -20,7 +20,7 @@ Ordered single-PR tasks mapped to [docs/agentos/PHASES.md](PHASES.md) and aligne
 - [x] Add `narrative` contract examples to `crates/timelex-types` and verify `@timelex/sdk` with `npm run check:sdk`.
 
 ## Phase 4: Platform Wiring and Gateway MCP Routing
-- [ ] Add `POST /mcp` routing in `services/gateway` and test end-to-end MCP tool dispatch via `crates/timelex-mcp` (`P1-15`).
+- [x] Add `POST /mcp` routing in `services/gateway` and test end-to-end MCP tool dispatch via `crates/timelex-mcp` (`P1-15`).
 - [ ] Add `services/matters` proxy routes in `services/gateway` with OpenAPI contract verification.
 - [ ] Implement `capture-hub` gap detector and capture health alerts with unit and integration tests (`P2-08`).
 
