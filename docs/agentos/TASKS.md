@@ -22,7 +22,7 @@ Ordered single-PR tasks mapped to [docs/agentos/PHASES.md](PHASES.md) and aligne
 ## Phase 4: Platform Wiring and Gateway MCP Routing
 - [x] Add `POST /mcp` routing in `services/gateway` and test end-to-end MCP tool dispatch via `crates/timelex-mcp` (`P1-15`).
 - [ ] Add `services/matters` proxy routes in `services/gateway` with OpenAPI contract verification.
-- [ ] Implement `capture-hub` gap detector and capture health alerts with unit and integration tests (`P2-08`).
+- [x] Implement `capture-hub` gap detector and capture health alerts with unit and integration tests (`P2-08`).
 
 ## Phase 5: Ledger Foundation and Gate A Review
 - [ ] Run the full Gate A evaluation suite, record accuracy, safety, and cost metrics in `docs/WORKLOG.md` (`G3-A`), and review findings.

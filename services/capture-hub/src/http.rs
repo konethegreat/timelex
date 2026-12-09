@@ -20,13 +20,17 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use timelex_auth::{Caller, Principal, Verifier};
 use timelex_types::{supports_activity_schema_version, ActivityEvent};
 use uuid::Uuid;
 
 use crate::error::StoreError;
 use crate::exclusions::{Exclusion, ExclusionKind};
+use crate::gap::{
+    ConnectorHealthInput, GapThresholds, HealthThresholds, PostedInterval, DEFAULT_HEALTH_LOOKBACK_SECONDS,
+    DEFAULT_MAX_SILENCE_SECONDS, DEFAULT_MIN_GAP_SECONDS,
+};
 use crate::manual::{self, Entry};
 use crate::store::{Actor, CaptureStore, Clock, IngestOutcome};
 
@@ -54,6 +58,11 @@ pub fn router_with_clock(store: CaptureStore, verifier: Verifier, clock: Clock) 
         .route("/v1/entries", post(capture_entry))
         .route("/v1/exclusions", get(list_exclusions).post(add_exclusion))
         .route("/v1/exclusions/{kind}/{value}", delete(remove_exclusion))
+        .route("/v1/gaps/check", post(check_gaps))
+        .route(
+            "/v1/health/alerts",
+            get(get_health_alerts).post(evaluate_health_alerts),
+        )
         .fallback(|| async { ApiError::NotFound })
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(AppState {
@@ -224,6 +233,48 @@ struct ExclusionJson {
     created: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GapCheckRequest {
+    #[serde(with = "time::serde::rfc3339")]
+    window_start: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    window_end: OffsetDateTime,
+    #[serde(default)]
+    posted_intervals: Vec<PostedInterval>,
+    #[serde(default)]
+    min_gap_seconds: Option<i64>,
+    #[serde(default)]
+    max_silence_seconds: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct HealthAlertsRequest {
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    window_start: Option<OffsetDateTime>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    window_end: Option<OffsetDateTime>,
+    #[serde(default)]
+    posted_intervals: Vec<PostedInterval>,
+    #[serde(default)]
+    connectors: Vec<ConnectorHealthInput>,
+    #[serde(default)]
+    min_gap_seconds: Option<i64>,
+    #[serde(default)]
+    max_silence_seconds: Option<i64>,
+    #[serde(default)]
+    stale_connector_after_seconds: Option<i64>,
+    #[serde(default)]
+    subscription_expiry_warning_seconds: Option<i64>,
+    #[serde(default)]
+    consecutive_failure_warning: Option<u32>,
+    #[serde(default)]
+    consecutive_failure_critical: Option<u32>,
+    #[serde(default)]
+    gap_alert_min_seconds: Option<i64>,
+}
+
 // ---------- handlers ----------
 
 async fn health(State(state): State<AppState>) -> Response {
@@ -316,6 +367,105 @@ async fn remove_exclusion(
         Ok(reply(StatusCode::NO_CONTENT, ()))
     } else {
         Err(ApiError::NotFound)
+    }
+}
+
+/// `POST /v1/gaps/check`: compare stored activity signals against posted time in a window.
+async fn check_gaps(
+    State(state): State<AppState>,
+    caller: Verified,
+    Body(req): Body<GapCheckRequest>,
+) -> Result<Response, ApiError> {
+    let thresholds = build_gap_thresholds(req.min_gap_seconds, req.max_silence_seconds);
+    let report = state
+        .store
+        .detect_gaps(
+            Actor::from(&caller.0),
+            req.window_start,
+            req.window_end,
+            &req.posted_intervals,
+            thresholds,
+        )
+        .await?;
+    Ok(reply(StatusCode::OK, Json(report)))
+}
+
+/// `GET /v1/health/alerts`: evaluate capture health over the default 24-hour lookback window.
+async fn get_health_alerts(State(state): State<AppState>, caller: Verified) -> Result<Response, ApiError> {
+    let now = (state.clock)();
+    let window_start = now - Duration::seconds(DEFAULT_HEALTH_LOOKBACK_SECONDS);
+    let report = state
+        .store
+        .evaluate_health(
+            Actor::from(&caller.0),
+            window_start,
+            now,
+            &[],
+            &[],
+            GapThresholds::default(),
+            HealthThresholds::default(),
+        )
+        .await?;
+    Ok(reply(StatusCode::OK, Json(report)))
+}
+
+/// `POST /v1/health/alerts`: evaluate capture health with explicit window, posted intervals, or
+/// external connector status.
+async fn evaluate_health_alerts(
+    State(state): State<AppState>,
+    caller: Verified,
+    Body(req): Body<HealthAlertsRequest>,
+) -> Result<Response, ApiError> {
+    let now = (state.clock)();
+    let window_end = req.window_end.unwrap_or(now);
+    let window_start = req
+        .window_start
+        .unwrap_or_else(|| window_end - Duration::seconds(DEFAULT_HEALTH_LOOKBACK_SECONDS));
+    let gap_thresholds = build_gap_thresholds(req.min_gap_seconds, req.max_silence_seconds);
+    let defaults = HealthThresholds::default();
+    let health_thresholds = HealthThresholds {
+        stale_connector_after: req
+            .stale_connector_after_seconds
+            .map(Duration::seconds)
+            .unwrap_or(defaults.stale_connector_after),
+        subscription_expiry_warning: req
+            .subscription_expiry_warning_seconds
+            .map(Duration::seconds)
+            .unwrap_or(defaults.subscription_expiry_warning),
+        consecutive_failure_warning: req
+            .consecutive_failure_warning
+            .unwrap_or(defaults.consecutive_failure_warning),
+        consecutive_failure_critical: req
+            .consecutive_failure_critical
+            .unwrap_or(defaults.consecutive_failure_critical),
+        gap_alert_min_seconds: req
+            .gap_alert_min_seconds
+            .unwrap_or(defaults.gap_alert_min_seconds),
+    };
+
+    let report = state
+        .store
+        .evaluate_health(
+            Actor::from(&caller.0),
+            window_start,
+            window_end,
+            &req.posted_intervals,
+            &req.connectors,
+            gap_thresholds,
+            health_thresholds,
+        )
+        .await?;
+    Ok(reply(StatusCode::OK, Json(report)))
+}
+
+fn build_gap_thresholds(min_gap_seconds: Option<i64>, max_silence_seconds: Option<i64>) -> GapThresholds {
+    GapThresholds {
+        min_gap_duration: Duration::seconds(min_gap_seconds.unwrap_or(DEFAULT_MIN_GAP_SECONDS)),
+        max_silence_duration: match max_silence_seconds {
+            Some(0) => None,
+            Some(s) => Some(Duration::seconds(s)),
+            None => Some(Duration::seconds(DEFAULT_MAX_SILENCE_SECONDS)),
+        },
     }
 }
 

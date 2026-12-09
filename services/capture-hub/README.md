@@ -4,7 +4,7 @@ _Author: Kone Tshivhinda · Written by Kone Tshivhinda & Claude_
 
 | | |
 |---|---|
-| **Status** | ✅ framework (P2-02), manual quick capture (P2-08) and privacy exclusions (P2-07); real connectors arrive with P2-03/P2-05 and the redaction worker is still pending |
+| **Status** | ✅ framework (P2-02), manual quick capture (P2-08), privacy exclusions (P2-07), and gap detector + health alerts (P2-09); real connectors arrive with P2-03/P2-05 and the redaction worker is still pending |
 | **Language** | Rust |
 | **Phase** | 2 |
 | **Owns data** | `capture` schema: activity events, connector cursors, privacy exclusions |
@@ -22,10 +22,11 @@ Turn raw signals from Microsoft 365, Google and the desktop agent into normalise
 - **Privacy exclusions.** A firm can exclude a `domain`, `client` or `matter`. Domain is enforced at capture: inside the tenant write transaction, before the insert, an event whose participant is at an excluded domain is dropped, so it is never stored and no `activity.recorded` is published ([ADR-0023](../../docs/adr/0023-privacy-exclusions.md)). Matching is case-insensitive, ignores a trailing dot and covers subdomains. A connector page still commits its cursor and reports the event as `excluded`, so one rule cannot stall capture. A single excluded ingest answers `200` with `created: false`, indistinguishable from a duplicate. Client and matter values are recorded now and enforced when attribution exists (Phase 3).
 - **Metadata-only gate.** An event may carry a `contentRef` only when `contentCaptured` and `redactionApplied` are both true, and the reference is 1 to 512 characters. Every other combination is refused before storage. The P0-08 redaction module exists; its worker queue and container are pending.
 - **Managing exclusions.** `GET`/`POST /v1/exclusions` and `DELETE /v1/exclusions/{kind}/{value}` need `settings:manage`. Adding is idempotent and keeps the first reason; removing is `404` when absent. The gateway exposes `GET`/`POST /v1/privacy/exclusions` and `DELETE /v1/privacy/exclusions/{kind}/{value}`.
-- **Tenancy.** Every query runs in a `TenantTx` under `svc_capture`'s row-level security. The ingest and entry routes need a principal token with `capture:write`; the event's firm and actor must be the caller's. Exclusion management needs `settings:manage`.
+- **Gap detector and capture health alerts.** `detect_gaps` (`POST /v1/gaps/check`) compares stored activity and calendar signals in `[windowStart, windowEnd]` against posted time intervals, flagging uncovered calendar or activity intervals above `minGapSeconds` (default 360s) and capture silence above `maxSilenceSeconds` (default 7200s). `evaluate_health` (`GET`/`POST /v1/health/alerts`) combines gap detection with connector cursor freshness, consecutive failures, and subscription expiration to emit structured `CaptureHealthAlert`s (`healthy`, `degraded`, `unhealthy`). Both routes require `time:read`.
+- **Tenancy.** Every query runs in a `TenantTx` under `svc_capture`'s row-level security. The ingest and entry routes need a principal token with `capture:write`; the event's firm and actor must be the caller's. Exclusion management needs `settings:manage`. Gap detection and health alerts need `time:read`.
 
 ## Contract
-- **REST:** [`capture.v1.yaml`](../../contracts/openapi/capture.v1.yaml) (0.3.0): `POST /v1/events` (private), `POST /v1/entries` (private; the gateway's public path is `/v1/capture/entries`), `GET`/`POST /v1/exclusions` and `DELETE /v1/exclusions/{kind}/{value}` (private; public under `/v1/privacy/exclusions`), `/health`.
+- **REST:** [`capture.v1.yaml`](../../contracts/openapi/capture.v1.yaml) (0.4.0): `POST /v1/events` (private), `POST /v1/entries` (private; the gateway's public path is `/v1/capture/entries`), `GET`/`POST /v1/exclusions` and `DELETE /v1/exclusions/{kind}/{value}` (private; public under `/v1/privacy/exclusions`), `POST /v1/gaps/check`, `GET`/`POST /v1/health/alerts`, `/health`.
 - **Events published:** `activity.recorded` (schema: [activity-event](../../contracts/events/activity-event.schema.json))
 - **Events consumed:** `secret.rotated`, `secret.revoked` (not yet; P2-03)
 

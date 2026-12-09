@@ -1,11 +1,11 @@
 # Written by Kone Tshivhinda & Claude
-# Capture service contract v1 (draft 0.3.0). Contract-first: this file leads the code (ADR-0001).
+# Capture service contract v1 (draft 0.4.0). Contract-first: this file leads the code (ADR-0001).
 # Design: ADR-0021 (idempotent ingest, connector cursors, replay), ADR-0022 (manual quick capture),
 # ADR-0023 (privacy exclusions and the metadata-only gate).
 openapi: 3.1.0
 info:
   title: TimeLex Capture
-  version: 0.3.0
+  version: 0.4.0
   summary: Idempotent ingest of activity events from connectors, the desktop agent and manual capture (pre-alpha).
   description: |
     Pre-alpha. The capture hub normalises a raw work signal into one immutable activity event
@@ -57,6 +57,8 @@ tags:
     description: Record work by hand when no connector saw it.
   - name: exclusions
     description: Configure what capture must never store (ADR-0023).
+  - name: health-and-gaps
+    description: Detect unposted activity gaps and evaluate capture health alerts.
 paths:
   /health:
     get:
@@ -284,6 +286,93 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "500": { $ref: "#/components/responses/Internal" }
+  /v1/gaps/check:
+    post:
+      tags: [health-and-gaps]
+      operationId: checkGaps
+      summary: Detect unposted activity/calendar gaps and capture silence in a window
+      description: |
+        Compares the caller's stored activity signals within `[windowStart, windowEnd]` against
+        any supplied `postedIntervals` and flags uncovered intervals meeting `minGapSeconds`
+        (default 360) as well as capture silence exceeding `maxSilenceSeconds` (default 7200;
+        0 disables silence detection). Requires `time:read`.
+      security: [{ internalToken: [] }]
+      x-required-kind: principal
+      x-required-permission: time:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GapCheckRequest" }
+      responses:
+        "200":
+          description: Gap detection report.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: "no-store" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GapReport" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /v1/health/alerts:
+    get:
+      tags: [health-and-gaps]
+      operationId: getHealthAlerts
+      summary: Evaluate capture health over the default 24-hour lookback window
+      description: |
+        Combines stored connector cursor freshness with gap detection over the trailing 24 hours
+        and returns structured capture health alerts. Requires `time:read`.
+      security: [{ internalToken: [] }]
+      x-required-kind: principal
+      x-required-permission: time:read
+      responses:
+        "200":
+          description: Capture health report.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: "no-store" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CaptureHealthReport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [health-and-gaps]
+      operationId: evaluateHealthAlerts
+      summary: Evaluate capture health with explicit window, posted intervals, or connector state
+      description: |
+        Evaluates capture gaps, connector staleness, consecutive failures, and subscription
+        expiration against configurable thresholds. Requires `time:read`.
+      security: [{ internalToken: [] }]
+      x-required-kind: principal
+      x-required-permission: time:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HealthAlertsRequest" }
+      responses:
+        "200":
+          description: Capture health report.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: "no-store" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CaptureHealthReport" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
 components:
   securitySchemes:
     internalToken:
@@ -444,6 +533,107 @@ components:
         detail: { type: string }
         instance: { type: string }
         traceId: { type: string }
+    PostedInterval:
+      type: object
+      required: [startedAt, endedAt]
+      additionalProperties: false
+      properties:
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+    GapCheckRequest:
+      type: object
+      required: [windowStart, windowEnd]
+      additionalProperties: false
+      properties:
+        windowStart: { type: string, format: date-time }
+        windowEnd: { type: string, format: date-time }
+        postedIntervals:
+          type: array
+          items: { $ref: "#/components/schemas/PostedInterval" }
+        minGapSeconds: { type: integer, minimum: 1 }
+        maxSilenceSeconds: { type: integer, minimum: 0 }
+    GapFinding:
+      type: object
+      required: [kind, startedAt, endedAt, durationSeconds]
+      properties:
+        kind:
+          type: string
+          enum: [unposted_calendar, unposted_activity, capture_silence]
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+        durationSeconds: { type: integer }
+        sourceEventId: { type: string }
+        title: { type: string }
+    GapReport:
+      type: object
+      required: [windowStart, windowEnd, signalCount, postedCount, gaps, totalUnpostedSeconds, totalSilenceSeconds]
+      properties:
+        windowStart: { type: string, format: date-time }
+        windowEnd: { type: string, format: date-time }
+        signalCount: { type: integer }
+        postedCount: { type: integer }
+        gaps:
+          type: array
+          items: { $ref: "#/components/schemas/GapFinding" }
+        totalUnpostedSeconds: { type: integer }
+        totalSilenceSeconds: { type: integer }
+    ConnectorHealthInput:
+      type: object
+      required: [connector]
+      additionalProperties: false
+      properties:
+        connector: { type: string, minLength: 1, maxLength: 64 }
+        lastCursorUpdatedAt: { type: string, format: date-time }
+        lastEventCapturedAt: { type: string, format: date-time }
+        consecutiveFailures: { type: integer, minimum: 0 }
+        lastError: { type: string }
+        subscriptionExpiresAt: { type: string, format: date-time }
+    HealthAlertsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        windowStart: { type: string, format: date-time }
+        windowEnd: { type: string, format: date-time }
+        postedIntervals:
+          type: array
+          items: { $ref: "#/components/schemas/PostedInterval" }
+        connectors:
+          type: array
+          items: { $ref: "#/components/schemas/ConnectorHealthInput" }
+        minGapSeconds: { type: integer, minimum: 1 }
+        maxSilenceSeconds: { type: integer, minimum: 0 }
+        staleConnectorAfterSeconds: { type: integer, minimum: 1 }
+        subscriptionExpiryWarningSeconds: { type: integer, minimum: 1 }
+        consecutiveFailureWarning: { type: integer, minimum: 1 }
+        consecutiveFailureCritical: { type: integer, minimum: 1 }
+        gapAlertMinSeconds: { type: integer, minimum: 1 }
+    CaptureHealthAlert:
+      type: object
+      required: [kind, severity, message, detectedAt]
+      properties:
+        kind:
+          type: string
+          enum: [subscription_expired, subscription_expiring, connector_failing, connector_stale, capture_gap_detected, capture_silence_detected]
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        connector: { type: string }
+        message: { type: string }
+        detectedAt: { type: string, format: date-time }
+        metricSeconds: { type: integer }
+        consecutiveFailures: { type: integer }
+    CaptureHealthReport:
+      type: object
+      required: [status, evaluatedAt, gapReport, alerts]
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded, unhealthy]
+        evaluatedAt: { type: string, format: date-time }
+        gapReport: { $ref: "#/components/schemas/GapReport" }
+        alerts:
+          type: array
+          items: { $ref: "#/components/schemas/CaptureHealthAlert" }
   responses:
     Invalid:
       description: The event is malformed, names an unsupported major, or carries an id that does not match its content.
