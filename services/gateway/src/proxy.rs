@@ -28,8 +28,10 @@ use crate::limits::{Decision, RateKey, RateLimiter};
 use crate::mcp::{self, Table};
 use crate::meter::{now_rfc3339, CallerKind, Meter, UsageRecord, UsageSnapshot};
 
-/// Largest request body the gateway will read and forward.
+/// Largest JSON request body the gateway will read and forward.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
+/// Largest CSV import body the gateway will read and forward.
+pub const MAX_IMPORT_BYTES: usize = 2 * 1024 * 1024;
 
 const MCP_VERSION: header::HeaderName = header::HeaderName::from_static("mcp-protocol-version");
 const MCP_METHOD: header::HeaderName = header::HeaderName::from_static("mcp-method");
@@ -94,6 +96,12 @@ pub fn routes(state: GatewayState) -> Router {
         .route("/v1/capture/entries", post(capture_entry))
         .route("/v1/privacy/exclusions", get(list_exclusions).post(add_exclusion))
         .route("/v1/privacy/exclusions/{kind}/{value}", delete(remove_exclusion))
+        .route("/v1/clients", get(list_clients).post(create_client))
+        .route("/v1/matters", get(list_matters).post(create_matter))
+        .route("/v1/matters/{matter_id}/rate-card", put(put_rate_card))
+        .route("/v1/rate-cards", get(list_rate_cards))
+        .route("/v1/aliases", get(list_aliases).post(create_alias))
+        .route("/v1/import/{kind}", post(import_csv))
         .route("/mcp", post(mcp))
         .with_state(state)
 }
@@ -118,6 +126,7 @@ enum Reject {
     Unauthorized,
     Invalid(&'static str),
     NotFound(&'static str),
+    UnsupportedMediaType(&'static str),
     NotImplemented(&'static str),
     TooLarge,
     RateLimited(u64),
@@ -157,6 +166,12 @@ impl IntoResponse for Reject {
                 Some(d),
             ),
             Reject::NotFound(d) => problem(StatusCode::NOT_FOUND, "not-found", "Not found", Some(d)),
+            Reject::UnsupportedMediaType(d) => problem(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "unsupported-media-type",
+                "Unsupported media type",
+                Some(d),
+            ),
             Reject::NotImplemented(d) => problem(
                 StatusCode::NOT_IMPLEMENTED,
                 "not-implemented",
@@ -337,6 +352,7 @@ impl GatewayState {
         method: Method,
         path: &str,
         token: String,
+        content_type: &'static str,
         body: Option<Bytes>,
     ) -> Result<(Response, u64), Reject> {
         let base = self.0.config.service_url(service).ok_or(Reject::BadGateway)?;
@@ -346,8 +362,12 @@ impl GatewayState {
                 .request(method, format!("{base}{path}"))
                 .bearer_auth(token),
         );
-        if let Some(b) = body.filter(|b| !b.is_empty()) {
-            request = request.header(header::CONTENT_TYPE, "application/json").body(b);
+        if let Some(b) = body {
+            if !b.is_empty() {
+                request = request.header(header::CONTENT_TYPE, content_type).body(b);
+            } else if content_type != "application/json" {
+                request = request.header(header::CONTENT_TYPE, content_type);
+            }
         }
         let upstream = request.send().await.map_err(|e| upstream_failure(&e))?;
         relay_response(upstream).await
@@ -479,6 +499,30 @@ struct Target {
     method: Method,
     path: Option<String>,
     invalid: &'static str,
+    unsupported_media_type: Option<&'static str>,
+    max_body_bytes: usize,
+    content_type: &'static str,
+}
+
+impl Target {
+    fn json(
+        label: &'static str,
+        service: &'static str,
+        method: Method,
+        path: Option<String>,
+        invalid: &'static str,
+    ) -> Self {
+        Self {
+            label,
+            service,
+            method,
+            path,
+            invalid,
+            unsupported_media_type: None,
+            max_body_bytes: MAX_BODY_BYTES,
+            content_type: "application/json",
+        }
+    }
 }
 
 /// The canonical hyphenated form of a UUID path segment, or `None` if it is not a UUID.
@@ -529,7 +573,21 @@ async fn handle(state: GatewayState, who: Who, target: Target, req: Request) -> 
         );
         return response;
     };
-    let body = match to_bytes(req.into_body(), MAX_BODY_BYTES).await {
+    if let Some(detail) = target.unsupported_media_type {
+        let response = Reject::UnsupportedMediaType(detail).into_response();
+        trip.done(
+            &state,
+            Some(&caller),
+            Some(target.service),
+            None,
+            response.status(),
+            0,
+            0,
+            false,
+        );
+        return response;
+    }
+    let body = match to_bytes(req.into_body(), target.max_body_bytes).await {
         Ok(body) => body,
         Err(_) => {
             let response = Reject::TooLarge.into_response();
@@ -540,7 +598,7 @@ async fn handle(state: GatewayState, who: Who, target: Target, req: Request) -> 
                 Some(target.service),
                 None,
                 response.status(),
-                MAX_BODY_BYTES as u64 + 1,
+                target.max_body_bytes as u64 + 1,
                 0,
                 false,
             );
@@ -549,7 +607,14 @@ async fn handle(state: GatewayState, who: Who, target: Target, req: Request) -> 
     };
     let bytes_in = body.len() as u64;
     match state
-        .forward(target.service, target.method, &path, token, Some(body))
+        .forward(
+            target.service,
+            target.method,
+            &path,
+            token,
+            target.content_type,
+            Some(body),
+        )
         .await
     {
         Ok((response, bytes_out)) => {
@@ -586,13 +651,13 @@ async fn create_tenant(State(s): State<GatewayState>, req: Request) -> Response 
     handle(
         s,
         Who::Operator,
-        Target {
-            label: "tenants.create",
-            service: "identity",
-            method: Method::POST,
-            path: Some("/v1/tenants".into()),
-            invalid: "the request is not valid",
-        },
+        Target::json(
+            "tenants.create",
+            "identity",
+            Method::POST,
+            Some("/v1/tenants".into()),
+            "the request is not valid",
+        ),
         req,
     )
     .await
@@ -602,13 +667,13 @@ async fn issue_api_key(State(s): State<GatewayState>, req: Request) -> Response 
     handle(
         s,
         Who::Tenant,
-        Target {
-            label: "apiKeys.issue",
-            service: "identity",
-            method: Method::POST,
-            path: Some("/v1/api-keys".into()),
-            invalid: "the request is not valid",
-        },
+        Target::json(
+            "apiKeys.issue",
+            "identity",
+            Method::POST,
+            Some("/v1/api-keys".into()),
+            "the request is not valid",
+        ),
         req,
     )
     .await
@@ -619,13 +684,13 @@ async fn revoke_api_key(State(s): State<GatewayState>, Path(key_id): Path<String
     handle(
         s,
         Who::Tenant,
-        Target {
-            label: "apiKeys.revoke",
-            service: "identity",
-            method: Method::POST,
-            path: uuid_segment(&key_id).map(|id| format!("/v1/api-keys/{id}/revoke")),
-            invalid: "keyId is not a UUID",
-        },
+        Target::json(
+            "apiKeys.revoke",
+            "identity",
+            Method::POST,
+            uuid_segment(&key_id).map(|id| format!("/v1/api-keys/{id}/revoke")),
+            "keyId is not a UUID",
+        ),
         req,
     )
     .await
@@ -647,13 +712,13 @@ async fn capture_entry(State(s): State<GatewayState>, req: Request) -> Response 
     handle(
         s,
         Who::Tenant,
-        Target {
-            label: "capture.entry",
-            service: "capture",
-            method: Method::POST,
-            path: Some("/v1/entries".into()),
-            invalid: "the request is not valid",
-        },
+        Target::json(
+            "capture.entry",
+            "capture",
+            Method::POST,
+            Some("/v1/entries".into()),
+            "the request is not valid",
+        ),
         req,
     )
     .await
@@ -665,13 +730,13 @@ async fn list_exclusions(State(s): State<GatewayState>, req: Request) -> Respons
     handle(
         s,
         Who::Tenant,
-        Target {
-            label: "privacy.exclusions.list",
-            service: "capture",
-            method: Method::GET,
-            path: Some("/v1/exclusions".into()),
-            invalid: "the request is not valid",
-        },
+        Target::json(
+            "privacy.exclusions.list",
+            "capture",
+            Method::GET,
+            Some("/v1/exclusions".into()),
+            "the request is not valid",
+        ),
         req,
     )
     .await
@@ -682,13 +747,13 @@ async fn add_exclusion(State(s): State<GatewayState>, req: Request) -> Response 
     handle(
         s,
         Who::Tenant,
-        Target {
-            label: "privacy.exclusions.add",
-            service: "capture",
-            method: Method::POST,
-            path: Some("/v1/exclusions".into()),
-            invalid: "the request is not valid",
-        },
+        Target::json(
+            "privacy.exclusions.add",
+            "capture",
+            Method::POST,
+            Some("/v1/exclusions".into()),
+            "the request is not valid",
+        ),
         req,
     )
     .await
@@ -704,13 +769,13 @@ async fn remove_exclusion(
     handle(
         s,
         Who::Tenant,
-        Target {
-            label: "privacy.exclusions.remove",
-            service: "capture",
-            method: Method::DELETE,
-            path: exclusion_path(&kind, &value),
-            invalid: "kind must be domain, client or matter and the value must be a name",
-        },
+        Target::json(
+            "privacy.exclusions.remove",
+            "capture",
+            Method::DELETE,
+            exclusion_path(&kind, &value),
+            "kind must be domain, client or matter and the value must be a name",
+        ),
         req,
     )
     .await
@@ -738,13 +803,13 @@ async fn list_secrets(State(s): State<GatewayState>, req: Request) -> Response {
     handle(
         s,
         Who::Tenant,
-        Target {
-            label: "secrets.list",
-            service: "vault",
-            method: Method::GET,
+        Target::json(
+            "secrets.list",
+            "vault",
+            Method::GET,
             path,
-            invalid: "the query is not valid for this operation",
-        },
+            "the query is not valid for this operation",
+        ),
         req,
     )
     .await
@@ -757,13 +822,13 @@ async fn put_secret(State(s): State<GatewayState>, Path(key): Path<String>, req:
     handle(
         s,
         Who::Tenant,
-        Target {
-            label: "secrets.put",
-            service: "vault",
-            method: Method::PUT,
+        Target::json(
+            "secrets.put",
+            "vault",
+            Method::PUT,
             path,
-            invalid: "kind is not a known secret kind",
-        },
+            "kind is not a known secret kind",
+        ),
         req,
     )
     .await
@@ -773,13 +838,13 @@ async fn revoke_secret(State(s): State<GatewayState>, Path(key): Path<String>, r
     handle(
         s,
         Who::Tenant,
-        Target {
-            label: "secrets.revoke",
-            service: "vault",
-            method: Method::DELETE,
-            path: uuid_segment(&key).map(|id| format!("/v1/secrets/{id}")),
-            invalid: "id is not a UUID",
-        },
+        Target::json(
+            "secrets.revoke",
+            "vault",
+            Method::DELETE,
+            uuid_segment(&key).map(|id| format!("/v1/secrets/{id}")),
+            "id is not a UUID",
+        ),
         req,
     )
     .await
@@ -789,13 +854,13 @@ async fn test_secret(State(s): State<GatewayState>, Path(id): Path<String>, req:
     handle(
         s,
         Who::Tenant,
-        Target {
-            label: "secrets.test",
-            service: "vault",
-            method: Method::POST,
-            path: uuid_segment(&id).map(|id| format!("/v1/secrets/{id}/test")),
-            invalid: "id is not a UUID",
-        },
+        Target::json(
+            "secrets.test",
+            "vault",
+            Method::POST,
+            uuid_segment(&id).map(|id| format!("/v1/secrets/{id}/test")),
+            "id is not a UUID",
+        ),
         req,
     )
     .await
@@ -805,12 +870,247 @@ async fn rotate_secret(State(s): State<GatewayState>, Path(id): Path<String>, re
     handle(
         s,
         Who::Tenant,
+        Target::json(
+            "secrets.rotate",
+            "vault",
+            Method::POST,
+            uuid_segment(&id).map(|id| format!("/v1/secrets/{id}/rotate")),
+            "id is not a UUID",
+        ),
+        req,
+    )
+    .await
+}
+
+// ---------- matters ----------
+
+fn is_identifier(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 64
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+}
+
+fn list_matters_path(query: Option<&str>) -> Option<String> {
+    let Some(q) = query.filter(|q| !q.is_empty()) else {
+        return Some("/v1/matters".to_owned());
+    };
+    let parsed = reqwest::Url::parse(&format!("http://localhost/v1/matters?{q}")).ok()?;
+    let mut client_id: Option<String> = None;
+    for (k, v) in parsed.query_pairs() {
+        if k != "clientId" || client_id.is_some() || !is_identifier(&v) {
+            return None;
+        }
+        client_id = Some(v.into_owned());
+    }
+    let client_id = client_id?;
+    Some(format!("/v1/matters?clientId={client_id}"))
+}
+
+fn list_aliases_path(query: Option<&str>) -> Option<String> {
+    let Some(q) = query.filter(|q| !q.is_empty()) else {
+        return Some("/v1/aliases".to_owned());
+    };
+    let parsed = reqwest::Url::parse(&format!("http://localhost/v1/aliases?{q}")).ok()?;
+    let mut kind: Option<String> = None;
+    let mut value: Option<String> = None;
+    for (k, v) in parsed.query_pairs() {
+        match k.as_ref() {
+            "kind" => {
+                if kind.is_some()
+                    || !matches!(v.as_ref(), "matter_reference" | "client_name" | "client_domain")
+                {
+                    return None;
+                }
+                kind = Some(v.into_owned());
+            }
+            "value" => {
+                if value.is_some() || v.is_empty() || v.len() > 320 {
+                    return None;
+                }
+                value = Some(v.into_owned());
+            }
+            _ => return None,
+        }
+    }
+    if value.is_some() && kind.is_none() {
+        return None;
+    }
+    let mut out = reqwest::Url::parse("http://localhost/v1/aliases").ok()?;
+    {
+        let mut pairs = out.query_pairs_mut();
+        if let Some(k) = kind {
+            pairs.append_pair("kind", &k);
+        }
+        if let Some(v) = value {
+            pairs.append_pair("value", &v);
+        }
+    }
+    Some(match out.query().filter(|s| !s.is_empty()) {
+        Some(qs) => format!("/v1/aliases?{qs}"),
+        None => "/v1/aliases".to_owned(),
+    })
+}
+
+async fn list_clients(State(s): State<GatewayState>, req: Request) -> Response {
+    handle(
+        s,
+        Who::Tenant,
+        Target::json(
+            "matters.clients.list",
+            "matters",
+            Method::GET,
+            Some("/v1/clients".into()),
+            "the request is not valid",
+        ),
+        req,
+    )
+    .await
+}
+
+async fn create_client(State(s): State<GatewayState>, req: Request) -> Response {
+    handle(
+        s,
+        Who::Tenant,
+        Target::json(
+            "matters.clients.create",
+            "matters",
+            Method::POST,
+            Some("/v1/clients".into()),
+            "the request is not valid",
+        ),
+        req,
+    )
+    .await
+}
+
+async fn list_matters(State(s): State<GatewayState>, req: Request) -> Response {
+    let path = list_matters_path(req.uri().query());
+    handle(
+        s,
+        Who::Tenant,
+        Target::json(
+            "matters.matters.list",
+            "matters",
+            Method::GET,
+            path,
+            "the query is not valid for this operation",
+        ),
+        req,
+    )
+    .await
+}
+
+async fn create_matter(State(s): State<GatewayState>, req: Request) -> Response {
+    handle(
+        s,
+        Who::Tenant,
+        Target::json(
+            "matters.matters.create",
+            "matters",
+            Method::POST,
+            Some("/v1/matters".into()),
+            "the request is not valid",
+        ),
+        req,
+    )
+    .await
+}
+
+async fn put_rate_card(
+    State(s): State<GatewayState>,
+    Path(matter_id): Path<String>,
+    req: Request,
+) -> Response {
+    let path = is_identifier(&matter_id).then(|| format!("/v1/matters/{matter_id}/rate-card"));
+    handle(
+        s,
+        Who::Tenant,
+        Target::json(
+            "matters.rateCards.put",
+            "matters",
+            Method::PUT,
+            path,
+            "matterId is not valid",
+        ),
+        req,
+    )
+    .await
+}
+
+async fn list_rate_cards(State(s): State<GatewayState>, req: Request) -> Response {
+    handle(
+        s,
+        Who::Tenant,
+        Target::json(
+            "matters.rateCards.list",
+            "matters",
+            Method::GET,
+            Some("/v1/rate-cards".into()),
+            "the request is not valid",
+        ),
+        req,
+    )
+    .await
+}
+
+async fn list_aliases(State(s): State<GatewayState>, req: Request) -> Response {
+    let path = list_aliases_path(req.uri().query());
+    handle(
+        s,
+        Who::Tenant,
+        Target::json(
+            "matters.aliases.list",
+            "matters",
+            Method::GET,
+            path,
+            "the query is not valid for this operation",
+        ),
+        req,
+    )
+    .await
+}
+
+async fn create_alias(State(s): State<GatewayState>, req: Request) -> Response {
+    handle(
+        s,
+        Who::Tenant,
+        Target::json(
+            "matters.aliases.create",
+            "matters",
+            Method::POST,
+            Some("/v1/aliases".into()),
+            "the request is not valid",
+        ),
+        req,
+    )
+    .await
+}
+
+async fn import_csv(State(s): State<GatewayState>, Path(kind): Path<String>, req: Request) -> Response {
+    let path = matches!(kind.as_str(), "clients" | "matters" | "aliases" | "rate-cards")
+        .then(|| format!("/v1/import/{kind}"));
+    let media_type = single_header(req.headers(), &header::CONTENT_TYPE)
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim();
+    let unsupported =
+        (!media_type.eq_ignore_ascii_case("text/csv")).then_some("the import body must be text/csv");
+    handle(
+        s,
+        Who::Tenant,
         Target {
-            label: "secrets.rotate",
-            service: "vault",
+            label: "matters.import",
+            service: "matters",
             method: Method::POST,
-            path: uuid_segment(&id).map(|id| format!("/v1/secrets/{id}/rotate")),
-            invalid: "id is not a UUID",
+            path,
+            invalid: "kind must be clients, matters, aliases or rate-cards",
+            unsupported_media_type: unsupported,
+            max_body_bytes: MAX_IMPORT_BYTES,
+            content_type: "text/csv; charset=utf-8",
         },
         req,
     )

@@ -1,10 +1,10 @@
 # Written by Kone Tshivhinda & Claude
-# Gateway contract v1 (draft 0.7.0). Contract-first: this file leads the code (ADR-0001).
-# Internal design: ADR-0012, ADR-0013 and contracts/internal-auth.md. Service contracts it fronts: identity.v1.yaml, vault.v1.yaml, capture.v1.yaml.
+# Gateway contract v1 (draft 0.8.0). Contract-first: this file leads the code (ADR-0001).
+# Internal design: ADR-0012, ADR-0013 and contracts/internal-auth.md. Service contracts it fronts: identity.v1.yaml, vault.v1.yaml, capture.v1.yaml, matters.v1.yaml.
 openapi: 3.1.0
 info:
   title: TimeLex Gateway
-  version: 0.7.0
+  version: 0.8.0
   summary: Edge API for TimeLex (pre-alpha).
   description: |
     Pre-alpha. `/health` and `/v1/meta` are open. Since 0.2.0 the gateway authenticates callers and
@@ -15,7 +15,9 @@ info:
     routes manual quick capture, so a person can record work no connector saw. Since 0.6.0 it routes
     privacy exclusions, so a firm's admin can list, add and remove the domains, clients and matters
     capture must never store. Since 0.7.0 it serves a technical data-flow register and an admin
-    privacy page at `/privacy`. Everything else arrives with its service. Every capability is also
+    privacy page at `/privacy`. Since 0.8.0 it routes the matters service (`clients`, `matters`,
+    `rate-cards`, `aliases` and CSV `import`), so firms can manage their practice catalogue and
+    import records through the edge. Everything else arrives with its service. Every capability is also
     exposed as MCP tools; see `contracts/mcp/tools.md`.
 
     **Authentication.** Tenant calls carry `Authorization: Bearer tlx_...` (an API key from
@@ -498,6 +500,246 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DataFlowRegister" }
+  /v1/clients:
+    get:
+      operationId: listClients
+      summary: List the firm's clients
+      description: Routed to matters. Requires `time:read`. Same response as `matters.v1.yaml` `listClients`.
+      responses:
+        "200":
+          description: The firm's clients.
+          content:
+            application/json:
+              schema: { $ref: "matters.v1.yaml#/components/schemas/ClientList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+    post:
+      operationId: createClient
+      summary: Create a client
+      description: Routed to matters. Requires `settings:manage`. Same request and response as `matters.v1.yaml` `createClient`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "matters.v1.yaml#/components/schemas/NewClient" }
+      responses:
+        "201":
+          description: The client was created.
+          content:
+            application/json:
+              schema: { $ref: "matters.v1.yaml#/components/schemas/Client" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: A client with that `clientId` already exists in the firm.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+  /v1/matters:
+    get:
+      operationId: listMatters
+      summary: List the firm's matters
+      description: Routed to matters. Requires `time:read`. Same parameters and response as `matters.v1.yaml` `listMatters`.
+      parameters:
+        - name: clientId
+          in: query
+          required: false
+          description: Return only this client's matters.
+          schema: { $ref: "matters.v1.yaml#/components/schemas/Identifier" }
+      responses:
+        "200":
+          description: The firm's matters.
+          content:
+            application/json:
+              schema: { $ref: "matters.v1.yaml#/components/schemas/MatterList" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+    post:
+      operationId: createMatter
+      summary: Create a matter
+      description: Routed to matters. Requires `settings:manage`. Same request and response as `matters.v1.yaml` `createMatter`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "matters.v1.yaml#/components/schemas/NewMatter" }
+      responses:
+        "201":
+          description: The matter was created.
+          content:
+            application/json:
+              schema: { $ref: "matters.v1.yaml#/components/schemas/Matter" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: A matter with that `matterId` or canonical `reference` already exists in the firm.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+  /v1/matters/{matterId}/rate-card:
+    put:
+      operationId: putRateCard
+      summary: Set a matter's rate card
+      description: Routed to matters. Requires `settings:manage`. Same request and response as `matters.v1.yaml` `putRateCard`.
+      parameters:
+        - name: matterId
+          in: path
+          required: true
+          description: The firm's identifier for the matter.
+          schema: { $ref: "matters.v1.yaml#/components/schemas/Identifier" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "matters.v1.yaml#/components/schemas/NewRateCard" }
+      responses:
+        "200":
+          description: The stored rate card.
+          content:
+            application/json:
+              schema: { $ref: "matters.v1.yaml#/components/schemas/RateCard" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+  /v1/rate-cards:
+    get:
+      operationId: listRateCards
+      summary: List the firm's rate cards
+      description: Routed to matters. Requires `time:read`. Same response as `matters.v1.yaml` `listRateCards`.
+      responses:
+        "200":
+          description: The firm's rate cards.
+          content:
+            application/json:
+              schema: { $ref: "matters.v1.yaml#/components/schemas/RateCardList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+  /v1/aliases:
+    get:
+      operationId: listAliases
+      summary: List aliases, optionally one canonical value
+      description: Routed to matters. Requires `time:read`. Same parameters and response as `matters.v1.yaml` `listAliases`.
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          schema: { $ref: "matters.v1.yaml#/components/schemas/AliasKind" }
+        - name: value
+          in: query
+          required: false
+          description: The canonical or raw value; it is canonicalised before matching and requires `kind`.
+          schema: { type: string, minLength: 1, maxLength: 320 }
+      responses:
+        "200":
+          description: The matching aliases.
+          content:
+            application/json:
+              schema: { $ref: "matters.v1.yaml#/components/schemas/AliasList" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+    post:
+      operationId: createAlias
+      summary: Add an alias
+      description: Routed to matters. Requires `settings:manage`. Same request and response as `matters.v1.yaml` `createAlias`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "matters.v1.yaml#/components/schemas/NewAlias" }
+      responses:
+        "201":
+          description: The alias was added.
+          content:
+            application/json:
+              schema: { $ref: "matters.v1.yaml#/components/schemas/Alias" }
+        "200":
+          description: The same value already names the same target; the existing alias is returned.
+          content:
+            application/json:
+              schema: { $ref: "matters.v1.yaml#/components/schemas/Alias" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: The same canonical value already names another target.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+  /v1/import/{kind}:
+    post:
+      operationId: importCsv
+      summary: Import one record kind from CSV
+      description: Routed to matters. Requires `settings:manage`. Same request and response as `matters.v1.yaml` `importCsv`.
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: { type: string, enum: [clients, matters, aliases, rate-cards] }
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: string
+              description: A UTF-8 CSV file with a header row.
+          text/csv; charset=utf-8:
+            schema:
+              type: string
+      responses:
+        "200":
+          description: Every row was applied.
+          content:
+            application/json:
+              schema: { $ref: "matters.v1.yaml#/components/schemas/ImportResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413":
+          description: The request body exceeds 2 MiB.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "415":
+          description: An import body was not `text/csv`.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
 components:
   responses:
     Invalid:
