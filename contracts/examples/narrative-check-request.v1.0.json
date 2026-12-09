@@ -1,0 +1,22 @@
+{
+  "candidateText": "Reviewed lease addendum on 2026-12-07 (8 minutes, 1 unit).",
+  "citedEventIds": [
+    "ae_819918eaf3953eb60573f889187a7b92"
+  ],
+  "evidenceEventIds": [
+    "ae_819918eaf3953eb60573f889187a7b92"
+  ],
+  "evidenceTexts": [
+    "Reviewed lease addendum on 2026-12-07 for 8 minutes."
+  ],
+  "dates": [
+    "2026-12-07"
+  ],
+  "durationsSeconds": [
+    480
+  ],
+  "allowedUnits": [
+    1
+  ],
+  "clientId": "cl_acme_01"
+}

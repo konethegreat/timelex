@@ -1,0 +1,11 @@
+{
+  "clientId": "cl_acme_01",
+  "tone": "formal",
+  "maxLength": 240,
+  "prohibitedTerms": [
+    "AI",
+    "automated"
+  ],
+  "preferActiveVoice": true,
+  "updatedAt": "2026-12-07T09:05:00Z"
+}
