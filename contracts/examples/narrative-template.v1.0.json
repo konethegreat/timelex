@@ -1,0 +1,9 @@
+{
+  "id": "0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b",
+  "activityKind": "email_sent",
+  "templateKey": "email_sent_formal",
+  "pattern": "Correspondence with {participants} regarding {subject} on {date} ({duration}).",
+  "active": true,
+  "createdAt": "2026-12-07T09:00:00Z",
+  "updatedAt": "2026-12-07T09:00:00Z"
+}

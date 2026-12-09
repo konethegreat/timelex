@@ -1,0 +1,21 @@
+{
+  "matterId": "mt_acme_lease_2026",
+  "clientId": "cl_acme_01",
+  "activityKind": "email_sent",
+  "date": "2026-12-07",
+  "durationSeconds": 480,
+  "citedEventIds": [
+    "ae_819918eaf3953eb60573f889187a7b92"
+  ],
+  "matterReference": "ACME-2026-001",
+  "subjectTitle": "Lease addendum review",
+  "documentTitle": "Lease_Addendum_v2.docx",
+  "participants": [
+    "counsel@acme.co.za"
+  ],
+  "evidenceTexts": [
+    "Reviewed lease addendum clause 4 and sent comments on 2026-12-07 (8 minutes)."
+  ],
+  "templateKey": "email_sent_formal",
+  "candidateText": "Drafted and sent email regarding Lease addendum review on 2026-12-07 (8 minutes)."
+}
