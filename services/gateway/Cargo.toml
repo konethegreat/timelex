@@ -29,10 +29,12 @@ timelex-telemetry = { path = "../../crates/timelex-telemetry" }
 async-trait = "0.1"
 opentelemetry = "0.33"
 opentelemetry_sdk = { version = "0.33", features = ["testing"] }
+rmcp = { version = "=3.11.0", features = ["server"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 timelex-db = { path = "../../crates/timelex-db", features = ["testing"] }
 timelex-identity-service = { path = "../identity" }
+timelex-mcp = { path = "../../crates/timelex-mcp" }
 timelex-vault = { path = "../../crates/timelex-vault" }
 timelex-vault-service = { path = "../vault" }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "json"] }
