@@ -857,3 +857,10 @@ _Author: Kone Tshivhinda · Written by Kone Tshivhinda & Claude_
 - Enabled: Discussions, private vulnerability reporting, delete-branch-on-merge. Already on: secret scanning and push protection.
 - **Still manual (browser automation was unreliable):** repository topics; dependency graph, Dependabot alerts and security updates (the "Dependency review" workflow fails on Dependabot PRs until the dependency graph is on); a light ruleset; the `v0.1.0` release (tag pushes were refused from the build sandbox, so create the tag in the release form).
 - Dependabot has opened three version-update PRs (actions group, `jsonschema` 0.30 → 0.59, Postgres 17 → 18). CI passes on the first two; review each, and do not merge the Postgres 18 bump without checking the volume-layout change.
+
+## 2026-12-09: Pin the container base images
+
+_Author: Kone Tshivhinda · Written by Kone Tshivhinda (Qoder)_
+
+- CodeQL PinnedDependenciesID (alerts 21 and 22, score 8 each) flagged `rust:1-bookworm` and `debian:bookworm-slim` in `Dockerfile` for unpinned tags. Both `FROM` lines now use the multi-arch index digests CodeQL recommended, verified against Docker Hub with `docker buildx imagetools inspect` (exact match on both index digests, so arm64 and amd64 still resolve).
+- No CI job builds this Dockerfile, so the proof is digest identity rather than a green image build. The next CodeQL scan on `main` should close both alerts.
