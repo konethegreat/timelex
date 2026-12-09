@@ -18,6 +18,7 @@
 mod connector;
 mod error;
 pub mod exclusions;
+pub mod gap;
 pub mod http;
 pub mod manual;
 mod store;
@@ -25,6 +26,11 @@ mod store;
 pub use connector::{Connector, ConnectorError, Page, RunReport, Runner, RunnerError};
 pub use error::StoreError;
 pub use exclusions::{Exclusion, ExclusionKind};
+pub use gap::{
+    detect_gaps, evaluate_health, ActivitySignal, AlertKind, AlertSeverity, CaptureHealthAlert,
+    CaptureHealthReport, ConnectorHealthInput, GapFinding, GapKind, GapReport, GapThresholds, HealthStatus,
+    HealthThresholds, PostedInterval,
+};
 pub use store::{Actor, CaptureStore, Clock, IngestOutcome, Ingested, PageOutcome};
 
 /// The capture schema's migrations, embedded at build time. Run them as `timelex_migrator` with
