@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { TimeLexClient, TimeLexError } from "./client.js";
+import type { NarrativeComponents } from "./index.js";
 import type { ActivityEvent } from "./types.js";
 
 function serve(handler: Parameters<typeof createServer>[1]) {
@@ -76,4 +77,34 @@ test("golden contract example has the keys the TypeScript type expects", () => {
     assert.ok(key in event, `missing ${key}`);
   }
   assert.match(event.schemaVersion, /^1\.\d+$/);
+});
+
+test("narrative contract examples match generated SDK schema types", () => {
+  const load = <T>(name: string) =>
+    JSON.parse(
+      readFileSync(fileURLToPath(new URL(`../../../contracts/examples/${name}`, import.meta.url)), "utf8"),
+    ) as T;
+
+  const template = load<NarrativeComponents["schemas"]["NarrativeTemplate"]>("narrative-template.v1.0.json");
+  assert.equal(template.activityKind, "email_sent");
+  assert.equal(template.active, true);
+
+  const style = load<NarrativeComponents["schemas"]["ClientStyle"]>("narrative-client-style.v1.0.json");
+  assert.equal(style.tone, "formal");
+  assert.equal(style.preferActiveVoice, true);
+
+  const genReq = load<NarrativeComponents["schemas"]["GenerateNarrativeRequest"]>("narrative-generate-request.v1.0.json");
+  assert.equal(genReq.activityKind, "email_sent");
+  assert.ok(genReq.citedEventIds.length >= 1);
+
+  const genResp = load<NarrativeComponents["schemas"]["Narrative"]>("narrative-generate-response.v1.0.json");
+  assert.equal(genResp.guardPassed, true);
+  assert.equal(genResp.fallbackUsed, false);
+
+  const checkReq = load<NarrativeComponents["schemas"]["CheckNarrativeRequest"]>("narrative-check-request.v1.0.json");
+  assert.ok(checkReq.candidateText.length > 0);
+
+  const checkResp = load<NarrativeComponents["schemas"]["CheckNarrativeResponse"]>("narrative-check-response.v1.0.json");
+  assert.equal(checkResp.passed, true);
+  assert.deepEqual(checkResp.violations, []);
 });

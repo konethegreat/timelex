@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 # Written by Kone Tshivhinda & Claude
+# Modified by Kone Tshivhinda (Qoder) on 2026-12-09 - pin both base images by digest (CodeQL PinnedDependenciesID)
 # One image carries the Phase 1 services and the Phase 2 capture hub; compose picks the binary with
 # TIMELEX_BINARY.
 
-FROM rust:1-bookworm AS builder
+FROM rust:1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS builder
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
@@ -30,7 +31,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
           target/release/timelex-matters-service \
           /out/
 
-FROM debian:bookworm-slim AS services
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS services
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*

@@ -37,9 +37,9 @@ The table below captures the planned runtime routes for attribution runs and the
 
 ### Model stage outcomes, calibration, and spend
 
-- **Stage outputs (`services/attribution/src/model_stages.rs`)**: `attribute_with_models` returns `Outcome::Proposed { client_id, matter_id, report }` or `Outcome::Review { cause, candidate_matter_ids, report }`. `ReviewCause` is one of `no_candidates`, `abstained`, or `Model(ReviewReason)` (`budget_exceeded`, `escalated_to_human`, `no_model_available`, `key_rejected`, `provider_unreachable`, `unusable_reply`, `step_limit`). `FailureReport` records ordered `StageFailure` items (`abstained`, `malformed`, `unknown_matter`), per-call `Call` records, and total `Rand` spend.
-- **Calibration (`services/attribution/src/calibration.rs`)**: Per-tenant confidence calibration supports Isotonic PAVA and Platt scaling, deriving auto-post thresholds against a precision floor (`DEFAULT_PRECISION_FLOOR = 0.98`) and Wilson score lower bound (`DEFAULT_CONFIDENCE_Z = 1.96`, `DEFAULT_MIN_SAMPLES = 500`). Insufficient samples or failing the floor fail closed (`threshold: None`, routing proposals to review).
-- **Spend reporting (`services/attribution/src/spend.rs`)**: `AttributionSpendTracker` and `attribute_with_models_metered` record per-call micro-rand costs under workflow `"attribution"` into `timelex_mcp_host::InMemorySpendMeter` and produce `AttributionSpendSummary` per `tenant_id`.
+- **Stage outputs (`services/attribution/src/model_stages.rs`)**: `attribute_with_models` returns `Outcome::Proposed { client_id, matter_id, report }` or `Outcome::Review { cause, candidate_matter_ids, report }`. `ReviewCause` is one of `NoCandidates`, `Abstained`, or `Model(ReviewReason)` (`BudgetExceeded`, `EscalatedToHuman`, `NoModelAvailable`, `KeyRejected`, `ProviderUnreachable`, `UnusableReply`, `StepLimit`). `FailureReport` records ordered `StageFailure` items (`Abstained`, `Malformed`, `UnknownMatter`), per-call `Call` records, and total `Rand` spend.
+- **Calibration (`services/attribution/src/calibration.rs`)**: Per-tenant confidence calibration supports `CalibrationMethod::Isotonic` (Pool Adjacent Violators) and `CalibrationMethod::Platt`, deriving auto-post thresholds against a precision floor (`DEFAULT_PRECISION_FLOOR = 0.98`) and Wilson score lower bound (`DEFAULT_CONFIDENCE_Z = 1.96`, `DEFAULT_MIN_SAMPLES = 500`). Insufficient samples or failing the floor fail closed (`threshold: None`, routing proposals to review).
+- **Spend reporting (`services/attribution/src/spend.rs`)**: `AttributionSpendTracker` and `attribute_with_models_metered` record per-call micro-rand costs under `ATTRIBUTION_WORKFLOW` (`"attribution"`) into `timelex_mcp_host::InMemorySpendMeter` and produce `AttributionSpendSummary` per `tenant_id`.
 
 ### Error codes
 
@@ -47,8 +47,8 @@ The table below captures the planned runtime routes for attribution runs and the
 - `401 Unauthorized`: Missing, expired, or invalid `Authorization: Bearer` internal token (`WWW-Authenticate: Bearer`).
 - `403 Forbidden`: Caller kind or permission mismatch (e.g. missing `time:read` or `settings:manage`) or cross-tenant resource access.
 - `404 Not Found`: Unknown `run_id`, `queue_item_id`, or referenced `matter_id` for the tenant.
-- `422 Unprocessable Entity`: Terminal blocker during synchronous model stages (`key_rejected`, `no_model_available`, `budget_exceeded`) when policy checks fail synchronously (otherwise persisted on the run as `blocked` / `needs_review`).
-- `503 Service Unavailable`: `provider_unreachable` (upstream 408/429/5xx or transport failure) or Postgres pool exhaustion.
+- `422 Unprocessable Entity`: Terminal blocker during synchronous model stages (`KeyRejected`, `NoModelAvailable`, `BudgetExceeded`) when policy checks fail synchronously (otherwise persisted on the run as `blocked` / `needs_review`).
+- `503 Service Unavailable`: `ProviderUnreachable` (upstream 408/429/5xx or transport failure) or Postgres pool exhaustion.
 
 ## 2. Postgres schema (`attribution`)
 
@@ -145,7 +145,7 @@ Every table MUST include `tenant_id uuid NOT NULL DEFAULT platform.current_tenan
 ### MCP client transport (`crates/timelex-mcp/src/client.rs`)
 
 - `ClientTarget` requires an absolute URL (`https://` except loopback `127.0.0.0/8`, `::1`, `localhost`) with no username, password, or fragment.
-- Discovery-only pinned `2026-07-28` Streamable-HTTP revision (`rmcp = "=3.8.0"`), stateless (`NeverSessionManager`, no `initialize`, no legacy fallback), and zeroized bearer token redacted in `Debug`.
+- Discovery-only pinned `2026-07-28` Streamable-HTTP revision (`rmcp = "=3.12.1"` in `crates/timelex-mcp` and `services/gateway` Cargo manifests), stateless (`NeverSessionManager`, no `initialize`, no legacy fallback), and zeroized bearer token redacted in `Debug`.
 
 ### Environment variables and Compose wiring
 

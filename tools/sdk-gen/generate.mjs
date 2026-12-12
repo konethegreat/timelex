@@ -17,6 +17,7 @@ const check = process.argv.includes("--check");
 const OPENAPI = [
   { name: "gateway", source: "contracts/openapi/gateway.v1.yaml" },
   { name: "identity", source: "contracts/openapi/identity.v1.yaml" },
+  { name: "narrative", source: "contracts/openapi/narrative.v1.yaml" },
   { name: "vault", source: "contracts/openapi/vault.v1.yaml" },
 ];
 
