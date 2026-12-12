@@ -145,7 +145,7 @@ Every table MUST include `tenant_id uuid NOT NULL DEFAULT platform.current_tenan
 ### MCP client transport (`crates/timelex-mcp/src/client.rs`)
 
 - `ClientTarget` requires an absolute URL (`https://` except loopback `127.0.0.0/8`, `::1`, `localhost`) with no username, password, or fragment.
-- Discovery-only pinned `2026-07-28` Streamable-HTTP revision (`rmcp = "=3.11.0"`), stateless (`NeverSessionManager`, no `initialize`, no legacy fallback), and zeroized bearer token redacted in `Debug`.
+- Discovery-only pinned `2026-07-28` Streamable-HTTP revision (`rmcp = "=3.12.1"` in `crates/timelex-mcp` and `services/gateway` Cargo manifests), stateless (`NeverSessionManager`, no `initialize`, no legacy fallback), and zeroized bearer token redacted in `Debug`.
 
 ### Environment variables and Compose wiring
 
