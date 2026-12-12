@@ -1212,6 +1212,9 @@ async fn mcp(State(state): State<GatewayState>, req: Request) -> Response {
     let mut extra: Vec<(&'static str, String)> = Vec::with_capacity(6);
     let content_type = single_header(headers, &header::CONTENT_TYPE).unwrap_or("application/json");
     extra.push(("content-type", content_type.to_owned()));
+    if let Some(accept) = single_header(headers, &header::ACCEPT) {
+        extra.push(("accept", accept.to_owned()));
+    }
     extra.push(("mcp-protocol-version", mcp::PROTOCOL_VERSION.to_owned()));
     extra.push(("mcp-method", "tools/call".to_owned()));
     extra.push(("mcp-name", tool.clone()));

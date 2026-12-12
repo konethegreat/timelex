@@ -11,6 +11,7 @@
 //! user token. A page's events and the cursor that follows them are written together: either every
 //! event is stored and the cursor moves, or nothing changes.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use time::OffsetDateTime;
@@ -19,10 +20,14 @@ use timelex_db::{TenantPool, TenantTx};
 use timelex_identity::{require_permission, Permission, TenantId, UserId};
 use timelex_outbox as outbox;
 use timelex_outbox::EventId;
-use timelex_types::{supports_activity_schema_version, ActivityEvent};
+use timelex_types::{supports_activity_schema_version, ActivityEvent, ActivityKind, SourceSystem};
 
 use crate::error::StoreError;
 use crate::exclusions::{self, Exclusion, ExclusionKind};
+use crate::gap::{
+    self, ActivitySignal, CaptureHealthReport, ConnectorHealthInput, GapReport, GapThresholds,
+    HealthThresholds, PostedInterval, MAX_CONNECTORS_PER_CHECK, MAX_SIGNALS_PER_CHECK,
+};
 
 /// A source of "now". Injected so tests can move time.
 pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
@@ -288,6 +293,168 @@ impl CaptureStore {
         tx.commit().await?;
         Ok(cursor)
     }
+
+    /// List activity signals for the caller within `[window_start, window_end]`. Needs `time:read`.
+    pub async fn list_activity_signals(
+        &self,
+        actor: Actor,
+        window_start: OffsetDateTime,
+        window_end: OffsetDateTime,
+    ) -> Result<Vec<ActivitySignal>, StoreError> {
+        require_permission(&actor.permissions, Permission::TimeRead).map_err(|_| StoreError::Forbidden)?;
+        if window_end < window_start {
+            return Err(StoreError::Invalid("windowEnd is before windowStart"));
+        }
+        let mut tx = self.pool.begin(actor.tenant).await?;
+        let signals = load_activity_signals(&mut tx, actor.user, window_start, window_end).await?;
+        tx.commit().await?;
+        Ok(signals)
+    }
+
+    /// Detect unposted activity/calendar gaps and capture silence for the caller's firm and user
+    /// within `[window_start, window_end]`. Needs `time:read`.
+    pub async fn detect_gaps(
+        &self,
+        actor: Actor,
+        window_start: OffsetDateTime,
+        window_end: OffsetDateTime,
+        posted: &[PostedInterval],
+        thresholds: GapThresholds,
+    ) -> Result<GapReport, StoreError> {
+        let signals = self
+            .list_activity_signals(actor, window_start, window_end)
+            .await?;
+        gap::detect_gaps(window_start, window_end, &signals, posted, thresholds)
+    }
+
+    /// Evaluate capture health (connector staleness, failures, subscription expiry, and capture
+    /// gaps) for the caller's firm and user within `[window_start, window_end]`. Needs `time:read`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn evaluate_health(
+        &self,
+        actor: Actor,
+        window_start: OffsetDateTime,
+        window_end: OffsetDateTime,
+        posted: &[PostedInterval],
+        external_connectors: &[ConnectorHealthInput],
+        gap_thresholds: GapThresholds,
+        health_thresholds: HealthThresholds,
+    ) -> Result<CaptureHealthReport, StoreError> {
+        require_permission(&actor.permissions, Permission::TimeRead).map_err(|_| StoreError::Forbidden)?;
+        if window_end < window_start {
+            return Err(StoreError::Invalid("windowEnd is before windowStart"));
+        }
+        let mut tx = self.pool.begin(actor.tenant).await?;
+        let signals = load_activity_signals(&mut tx, actor.user, window_start, window_end).await?;
+        let stored_cursors = load_connector_cursors(&mut tx).await?;
+        tx.commit().await?;
+
+        let connectors = merge_connector_health(stored_cursors, external_connectors)?;
+        let gap_report = gap::detect_gaps(window_start, window_end, &signals, posted, gap_thresholds)?;
+        gap::evaluate_health((self.clock)(), &connectors, gap_report, health_thresholds)
+    }
+}
+
+async fn load_activity_signals(
+    tx: &mut TenantTx,
+    user: UserId,
+    window_start: OffsetDateTime,
+    window_end: OffsetDateTime,
+) -> Result<Vec<ActivitySignal>, StoreError> {
+    let actor_id = format!("us_{}", user.as_uuid().simple());
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(
+        String,
+        String,
+        String,
+        OffsetDateTime,
+        OffsetDateTime,
+        Option<String>,
+    )> = sqlx::query_as(
+        "SELECT id, kind, source_system, started_at, ended_at, event -> 'subject' ->> 'title' \
+         FROM capture.activity_events \
+         WHERE actor_id = $1 AND ended_at > $2 AND started_at < $3 \
+         ORDER BY started_at, id \
+         LIMIT $4",
+    )
+    .bind(&actor_id)
+    .bind(window_start)
+    .bind(window_end)
+    .bind(MAX_SIGNALS_PER_CHECK as i64)
+    .fetch_all(tx.conn())
+    .await?;
+
+    rows.into_iter()
+        .map(|(id, kind, source_system, started_at, ended_at, title)| {
+            let kind: ActivityKind = serde_json::from_value(serde_json::Value::String(kind.clone()))
+                .map_err(|_| StoreError::Internal(format!("stored activity kind {kind:?} is unknown")))?;
+            let source_system: SourceSystem =
+                serde_json::from_value(serde_json::Value::String(source_system.clone())).map_err(|_| {
+                    StoreError::Internal(format!("stored source system {source_system:?} is unknown"))
+                })?;
+            Ok(ActivitySignal {
+                id: Some(id),
+                kind,
+                source_system: Some(source_system),
+                started_at,
+                ended_at,
+                title,
+            })
+        })
+        .collect()
+}
+
+async fn load_connector_cursors(tx: &mut TenantTx) -> Result<Vec<(String, OffsetDateTime)>, StoreError> {
+    Ok(sqlx::query_as(
+        "SELECT connector, updated_at FROM capture.connector_cursors \
+         ORDER BY connector \
+         LIMIT $1",
+    )
+    .bind(MAX_CONNECTORS_PER_CHECK as i64)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+fn merge_connector_health(
+    stored_cursors: Vec<(String, OffsetDateTime)>,
+    external_connectors: &[ConnectorHealthInput],
+) -> Result<Vec<ConnectorHealthInput>, StoreError> {
+    if external_connectors.len() > MAX_CONNECTORS_PER_CHECK {
+        return Err(StoreError::Invalid("too many connectors for one health check"));
+    }
+    let mut by_name: BTreeMap<String, ConnectorHealthInput> = stored_cursors
+        .into_iter()
+        .map(|(connector, updated_at)| {
+            (
+                connector.clone(),
+                ConnectorHealthInput {
+                    connector,
+                    last_cursor_updated_at: Some(updated_at),
+                    last_event_captured_at: None,
+                    consecutive_failures: 0,
+                    last_error: None,
+                    subscription_expires_at: None,
+                },
+            )
+        })
+        .collect();
+
+    for ext in external_connectors {
+        if let Some(existing) = by_name.get_mut(&ext.connector) {
+            existing.last_cursor_updated_at = ext.last_cursor_updated_at.or(existing.last_cursor_updated_at);
+            existing.last_event_captured_at = ext.last_event_captured_at;
+            existing.consecutive_failures = ext.consecutive_failures;
+            existing.last_error.clone_from(&ext.last_error);
+            existing.subscription_expires_at = ext.subscription_expires_at;
+        } else {
+            if by_name.len() >= MAX_CONNECTORS_PER_CHECK {
+                return Err(StoreError::Invalid("too many connectors for one health check"));
+            }
+            by_name.insert(ext.connector.clone(), ext.clone());
+        }
+    }
+
+    Ok(by_name.into_values().collect())
 }
 
 /// The rules an event must pass before it is stored. The id is checked against its content, so a
