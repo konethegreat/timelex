@@ -48,6 +48,30 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/v1/aliases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List aliases, optionally one canonical value
+         * @description Routed to matters. Requires `time:read`. Same parameters and response as `matters.v1.yaml` `listAliases`.
+         */
+        get: operations["listAliases"];
+        put?: never;
+        /**
+         * Add an alias
+         * @description Routed to matters. Requires `settings:manage`. Same request and response as `matters.v1.yaml` `createAlias`.
+         */
+        post: operations["createAlias"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/api-keys": {
         parameters: {
             query?: never;
@@ -106,6 +130,94 @@ export type paths = {
          *     `meeting` and `manual_entry`.
          */
         post: operations["createEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the firm's clients
+         * @description Routed to matters. Requires `time:read`. Same response as `matters.v1.yaml` `listClients`.
+         */
+        get: operations["listClients"];
+        put?: never;
+        /**
+         * Create a client
+         * @description Routed to matters. Requires `settings:manage`. Same request and response as `matters.v1.yaml` `createClient`.
+         */
+        post: operations["createClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/import/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import one record kind from CSV
+         * @description Routed to matters. Requires `settings:manage`. Same request and response as `matters.v1.yaml` `importCsv`.
+         */
+        post: operations["importCsv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/matters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the firm's matters
+         * @description Routed to matters. Requires `time:read`. Same parameters and response as `matters.v1.yaml` `listMatters`.
+         */
+        get: operations["listMatters"];
+        put?: never;
+        /**
+         * Create a matter
+         * @description Routed to matters. Requires `settings:manage`. Same request and response as `matters.v1.yaml` `createMatter`.
+         */
+        post: operations["createMatter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/matters/{matterId}/rate-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a matter's rate card
+         * @description Routed to matters. Requires `settings:manage`. Same request and response as `matters.v1.yaml` `putRateCard`.
+         */
+        put: operations["putRateCard"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -196,6 +308,26 @@ export type paths = {
          *     `capture.v1.yaml` `removeExclusion`.
          */
         delete: operations["removeExclusion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rate-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the firm's rate cards
+         * @description Routed to matters. Requires `time:read`. Same response as `matters.v1.yaml` `listRateCards`.
+         */
+        get: operations["listRateCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -313,6 +445,37 @@ export type paths = {
 export type webhooks = Record<string, never>;
 export type components = {
     schemas: {
+        Alias: {
+            clientId: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AliasKind"];
+            matterId?: string | null;
+            /** @description The canonical value. */
+            value: string;
+        };
+        /**
+         * @description What a name resolves to. `matter_reference` needs a matter; the client kinds must not name one.
+         * @enum {string}
+         */
+        AliasKind: "matter_reference" | "client_name" | "client_domain";
+        AliasList: {
+            aliases: components["schemas"]["Alias"][];
+        };
+        Client: {
+            clientId: string;
+            /** Format: date-time */
+            createdAt: string;
+            name: string;
+            status: components["schemas"]["ClientStatus"];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ClientList: {
+            clients: components["schemas"]["Client"][];
+        };
+        /** @enum {string} */
+        ClientStatus: "active" | "inactive";
         CreateTenantRequest: {
             /** @example Pat Partner */
             adminDisplayName: string;
@@ -409,6 +572,14 @@ export type components = {
             kind: components["schemas"]["ExclusionKind"];
             value: string;
         };
+        /** @description The firm's own identifier for a client or matter. */
+        Identifier: string;
+        ImportResult: {
+            /** @enum {string} */
+            kind: "clients" | "matters" | "aliases" | "rate-cards";
+            /** @description The number of data rows applied by this upload (not a row count in the firm). */
+            rows: number;
+        };
         IngestResult: {
             /** @description True when this delivery stored the event; false when it was already stored or the firm excludes the signal. */
             created: boolean;
@@ -460,12 +631,75 @@ export type components = {
             /** Format: date-time */
             startedAt: string;
         };
+        Matter: {
+            clientId: string;
+            /** Format: date */
+            closedOn?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            matterId: string;
+            /** Format: date */
+            openedOn?: string | null;
+            practiceArea?: string | null;
+            reference: string;
+            status: components["schemas"]["MatterStatus"];
+            title: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MatterList: {
+            matters: components["schemas"]["Matter"][];
+        };
+        /** @enum {string} */
+        MatterStatus: "open" | "closed";
+        NewAlias: {
+            clientId: components["schemas"]["Identifier"];
+            kind: components["schemas"]["AliasKind"];
+            /** @description Required for `matter_reference`, forbidden otherwise. */
+            matterId?: string;
+            /** @description Stored trimmed and lower-cased; a domain also loses one trailing dot. */
+            value: string;
+        };
+        NewClient: {
+            clientId: components["schemas"]["Identifier"];
+            /** @description One line; control characters are refused. */
+            name: string;
+            status?: components["schemas"]["ClientStatus"];
+        };
         NewExclusion: {
             kind: components["schemas"]["ExclusionKind"];
             /** @description An optional note, plain text only. */
             reason?: string;
             /** @description A domain (case-insensitive, subdomains included) or a client or matter identifier of at most 128 characters. */
             value: string;
+        };
+        NewMatter: {
+            clientId: components["schemas"]["Identifier"];
+            /**
+             * Format: date
+             * @description Must not precede `openedOn`.
+             */
+            closedOn?: string;
+            matterId: components["schemas"]["Identifier"];
+            /** Format: date */
+            openedOn?: string;
+            /** @description One line, when the firm records one. */
+            practiceArea?: string;
+            /** @description The name people write on documents. Unique per firm once trimmed and lower-cased. */
+            reference: string;
+            status?: components["schemas"]["MatterStatus"];
+            /** @description One line; control characters are refused. */
+            title: string;
+        };
+        NewRateCard: {
+            /** @description Whole ZAR cents per hour. */
+            hourlyRateCents: number;
+            /** @default 1 */
+            minimumUnits: number;
+            /** @default up */
+            rounding: components["schemas"]["Rounding"];
+            /** @default 6 */
+            unitMinutes: number;
         };
         /**
          * @description One thing that can be done. Also the vocabulary of API-key scopes.
@@ -490,9 +724,26 @@ export type components = {
             /** @description The credential. Never echoed, never logged. */
             value: string;
         };
+        RateCard: {
+            hourlyRateCents: number;
+            matterId: string;
+            minimumUnits: number;
+            rounding: components["schemas"]["Rounding"];
+            unitMinutes: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        RateCardList: {
+            rateCards: components["schemas"]["RateCard"][];
+        };
         RotateRequest: {
             value: string;
         };
+        /**
+         * @description How a partial billing unit is rounded.
+         * @enum {string}
+         */
+        Rounding: "up" | "down" | "nearest";
         /**
          * @description `anthropic_api_key` (a workspace or service-account key discussed in ADR-0004; never an Admin
          *     key), `m365_oauth`, `google_oauth` (refresh tokens), or `generic_api_key` for any other
@@ -717,6 +968,85 @@ export interface operations {
             504: components["responses"]["GatewayTimeout"];
         };
     };
+    listAliases: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["AliasKind"];
+                /** @description The canonical or raw value; it is canonicalised before matching and requires `kind`. */
+                value?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The matching aliases. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AliasList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
+    createAlias: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAlias"];
+            };
+        };
+        responses: {
+            /** @description The same value already names the same target; the existing alias is returned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alias"];
+                };
+            };
+            /** @description The alias was added. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alias"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The same canonical value already names another target. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
     issueApiKey: {
         parameters: {
             query?: never;
@@ -809,6 +1139,226 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
+    listClients: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The firm's clients. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
+    createClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewClient"];
+            };
+        };
+        responses: {
+            /** @description The client was created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Client"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description A client with that `clientId` already exists in the firm. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
+    importCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "clients" | "matters" | "aliases" | "rate-cards";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+                "text/csv; charset=utf-8": string;
+            };
+        };
+        responses: {
+            /** @description Every row was applied. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The request body exceeds 2 MiB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An import body was not `text/csv`. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
+    listMatters: {
+        parameters: {
+            query?: {
+                /** @description Return only this client's matters. */
+                clientId?: components["schemas"]["Identifier"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The firm's matters. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
+    createMatter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMatter"];
+            };
+        };
+        responses: {
+            /** @description The matter was created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Matter"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description A matter with that `matterId` or canonical `reference` already exists in the firm. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
+    putRateCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The firm's identifier for the matter. */
+                matterId: components["schemas"]["Identifier"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRateCard"];
+            };
+        };
+        responses: {
+            /** @description The stored rate card. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateCard"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             413: components["responses"]["TooLarge"];
             429: components["responses"]["RateLimited"];
             502: components["responses"]["BadGateway"];
@@ -953,6 +1503,31 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
+    listRateCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The firm's rate cards. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateCardList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
             502: components["responses"]["BadGateway"];
             504: components["responses"]["GatewayTimeout"];

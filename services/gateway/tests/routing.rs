@@ -177,9 +177,12 @@ async fn call(app: &Router, method: Method, path: &str, extra: &[(&str, &str)], 
     for (k, v) in extra {
         req = req.header(*k, *v);
     }
+    let has_content_type = extra.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
     let body = match body {
         Some(b) => {
-            req = req.header(header::CONTENT_TYPE, "application/json");
+            if !has_content_type {
+                req = req.header(header::CONTENT_TYPE, "application/json");
+            }
             Body::from(b.to_owned())
         }
         None => Body::empty(),
@@ -1559,4 +1562,263 @@ async fn one_trace_runs_from_the_caller_through_the_gateway_into_the_service() {
         }),
         "the service should have its own span inside the gateway's"
     );
+}
+
+// ---------- matters ----------
+
+#[tokio::test]
+async fn matters_routes_forward_to_matters_with_matters_audience_and_strip_client_headers() {
+    let identity = stub(happy).await;
+    let matters = stub(|s: &Seen| match (s.method.as_str(), s.path.as_str()) {
+        ("GET", "/v1/clients") => (StatusCode::OK, json!({"clients": []}).to_string(), Duration::ZERO),
+        ("POST", "/v1/clients") => (
+            StatusCode::CREATED,
+            json!({"clientId": "cl_1", "name": "Acme", "status": "active"}).to_string(),
+            Duration::ZERO,
+        ),
+        ("GET", "/v1/matters") => (StatusCode::OK, json!({"matters": []}).to_string(), Duration::ZERO),
+        ("GET", "/v1/matters?clientId=cl_1") => {
+            (StatusCode::OK, json!({"matters": []}).to_string(), Duration::ZERO)
+        }
+        ("POST", "/v1/matters") => (
+            StatusCode::CREATED,
+            json!({"matterId": "mt_1", "clientId": "cl_1", "reference": "ACM-001", "title": "Deal"})
+                .to_string(),
+            Duration::ZERO,
+        ),
+        ("PUT", "/v1/matters/mt_1/rate-card") => (
+            StatusCode::OK,
+            json!({"matterId": "mt_1", "hourlyRateCents": 250000}).to_string(),
+            Duration::ZERO,
+        ),
+        ("GET", "/v1/rate-cards") => (
+            StatusCode::OK,
+            json!({"rateCards": []}).to_string(),
+            Duration::ZERO,
+        ),
+        ("GET", "/v1/aliases") => (StatusCode::OK, json!({"aliases": []}).to_string(), Duration::ZERO),
+        ("GET", "/v1/aliases?kind=client_name&value=Acme+Ltd") => {
+            (StatusCode::OK, json!({"aliases": []}).to_string(), Duration::ZERO)
+        }
+        ("POST", "/v1/aliases") => (
+            StatusCode::CREATED,
+            json!({"id": Uuid::nil(), "kind": "client_domain", "value": "acme.co.za", "clientId": "cl_1"})
+                .to_string(),
+            Duration::ZERO,
+        ),
+        ("POST", "/v1/import/clients") => (
+            StatusCode::OK,
+            json!({"kind": "clients", "rows": 2}).to_string(),
+            Duration::ZERO,
+        ),
+        _ => (StatusCode::NOT_FOUND, "{}".into(), Duration::ZERO),
+    })
+    .await;
+
+    let gw = gateway_services(
+        &[
+            ("identity", format!("http://{}", identity.addr)),
+            ("matters", format!("http://{}", matters.addr)),
+        ],
+        Duration::from_secs(2),
+        600,
+        120,
+    );
+    let auth = format!("Bearer {}", TENANT_KEY.as_str());
+    let auth_headers = [
+        ("authorization", auth.as_str()),
+        ("x-timelex-tenant", "00000000-0000-0000-0000-000000000000"),
+        ("cookie", "session=forged"),
+    ];
+
+    let checks = [
+        (Method::GET, "/v1/clients", None, StatusCode::OK),
+        (
+            Method::POST,
+            "/v1/clients",
+            Some(r#"{"clientId":"cl_1","name":"Acme"}"#),
+            StatusCode::CREATED,
+        ),
+        (Method::GET, "/v1/matters", None, StatusCode::OK),
+        (Method::GET, "/v1/matters?clientId=cl_1", None, StatusCode::OK),
+        (
+            Method::POST,
+            "/v1/matters",
+            Some(r#"{"matterId":"mt_1","clientId":"cl_1","reference":"ACM-001","title":"Deal"}"#),
+            StatusCode::CREATED,
+        ),
+        (
+            Method::PUT,
+            "/v1/matters/mt_1/rate-card",
+            Some(r#"{"hourlyRateCents":250000}"#),
+            StatusCode::OK,
+        ),
+        (Method::GET, "/v1/rate-cards", None, StatusCode::OK),
+        (Method::GET, "/v1/aliases", None, StatusCode::OK),
+        (
+            Method::GET,
+            "/v1/aliases?kind=client_name&value=Acme%20Ltd",
+            None,
+            StatusCode::OK,
+        ),
+        (
+            Method::POST,
+            "/v1/aliases",
+            Some(r#"{"kind":"client_domain","value":"acme.co.za","clientId":"cl_1"}"#),
+            StatusCode::CREATED,
+        ),
+    ];
+
+    for (method, path, body, expected_status) in checks {
+        let r = call(&gw.app, method.clone(), path, &auth_headers, body).await;
+        assert_eq!(r.status, expected_status, "{method} {path}: {}", r.text);
+    }
+
+    let csv_headers = [
+        ("authorization", auth.as_str()),
+        ("content-type", "text/csv; charset=utf-8"),
+        ("x-timelex-tenant", "forged"),
+    ];
+    let r = call(
+        &gw.app,
+        Method::POST,
+        "/v1/import/clients",
+        &csv_headers,
+        Some("clientId,name\ncl_1,Acme\n"),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "import: {}", r.text);
+
+    let calls = matters.calls();
+    assert_eq!(calls.len(), 11);
+    let matters_verifier = gw.verifier("matters");
+    for seen in &calls {
+        let bearer = seen
+            .header("authorization")
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .expect("internal token");
+        let verified = matters_verifier
+            .verify(bearer)
+            .expect("token must be signed for matters audience");
+        assert!(matches!(verified.caller, Caller::Principal(_)));
+        assert!(seen.header("x-timelex-tenant").is_none());
+        assert!(seen.header("cookie").is_none());
+    }
+    assert_eq!(
+        calls.last().unwrap().header("content-type"),
+        Some("text/csv; charset=utf-8")
+    );
+}
+
+#[tokio::test]
+async fn matters_validation_and_import_limits_are_enforced_after_auth() {
+    let identity = stub(happy).await;
+    let matters = stub(|_| (StatusCode::OK, "{}".into(), Duration::ZERO)).await;
+    let gw = gateway_services(
+        &[
+            ("identity", format!("http://{}", identity.addr)),
+            ("matters", format!("http://{}", matters.addr)),
+        ],
+        Duration::from_secs(2),
+        600,
+        120,
+    );
+    let auth = format!("Bearer {}", TENANT_KEY.as_str());
+    let auth_only = [("authorization", auth.as_str())];
+
+    // Bad queries and path params -> 400 without hitting matters.
+    for (method, path) in [
+        (Method::GET, "/v1/matters?other=1"),
+        (Method::GET, "/v1/matters?clientId=bad%20id"),
+        (Method::PUT, "/v1/matters/bad!id/rate-card"),
+        (Method::GET, "/v1/aliases?value=Acme"),
+        (Method::GET, "/v1/aliases?kind=unknown"),
+        (Method::GET, "/v1/aliases?kind=client_name&extra=1"),
+        (Method::POST, "/v1/import/unknown"),
+    ] {
+        let r = call(&gw.app, method.clone(), path, &auth_only, None).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{method} {path}: {}", r.text);
+    }
+
+    // Wrong media type on import -> 415 without hitting matters.
+    let r = call(
+        &gw.app,
+        Method::POST,
+        "/v1/import/clients",
+        &[
+            ("authorization", auth.as_str()),
+            ("content-type", "application/json"),
+        ],
+        Some("{}"),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert!(
+        matters.calls().is_empty(),
+        "invalid requests must not reach matters"
+    );
+
+    // 128 KiB CSV succeeds (above the 64 KiB JSON limit, below the 2 MiB CSV limit).
+    let ok_csv = format!("clientId,name\n{}", "cl_1,Acme\n".repeat(12_000));
+    assert!(ok_csv.len() > 64 * 1024 && ok_csv.len() < 2 * 1024 * 1024);
+    let r = call(
+        &gw.app,
+        Method::POST,
+        "/v1/import/clients",
+        &[("authorization", auth.as_str()), ("content-type", "text/csv")],
+        Some(&ok_csv),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(matters.calls().len(), 1);
+
+    // > 2 MiB CSV -> 413 without reaching matters.
+    let too_big = "a".repeat(2 * 1024 * 1024 + 1);
+    let r = call(
+        &gw.app,
+        Method::POST,
+        "/v1/import/clients",
+        &[("authorization", auth.as_str()), ("content-type", "text/csv")],
+        Some(&too_big),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(matters.calls().len(), 1);
+}
+
+#[tokio::test]
+async fn matters_upstream_5xx_or_missing_url_becomes_502() {
+    let identity = stub(happy).await;
+    let matters = stub(|_| (StatusCode::SERVICE_UNAVAILABLE, "{}".into(), Duration::ZERO)).await;
+    let gw_with_matters = gateway_services(
+        &[
+            ("identity", format!("http://{}", identity.addr)),
+            ("matters", format!("http://{}", matters.addr)),
+        ],
+        Duration::from_secs(2),
+        600,
+        120,
+    );
+    let gw_without_matters = gateway(format!("http://{}", identity.addr), Duration::from_secs(2));
+    let auth = format!("Bearer {}", TENANT_KEY.as_str());
+
+    let r = call(
+        &gw_with_matters.app,
+        Method::GET,
+        "/v1/clients",
+        &[("authorization", auth.as_str())],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_GATEWAY);
+
+    let r = call(
+        &gw_without_matters.app,
+        Method::GET,
+        "/v1/clients",
+        &[("authorization", auth.as_str())],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_GATEWAY);
 }

@@ -38,7 +38,7 @@ matters service is the source of truth that turns those into a client and a matt
 
 ## Contract
 
-Private REST surface, no public gateway route yet:
+Private REST surface, fronted by `services/gateway` (`contracts/openapi/gateway.v1.yaml` 0.8.0):
 
 - `GET /health`
 - `GET|POST /v1/clients`
@@ -53,7 +53,6 @@ transaction under row-level security (ADR-0011).
 
 ## Not yet
 
-- Gateway routes and a public contract version. The service listens on its private interface only.
 - `matter.opened` / `matter.closed` events; they need an event contract and a consumer.
 - Contacts, the conflict index and `POST /v1/conflicts/check` (Phase 6).
 - MCP tools `search_matters` and `check_conflicts`.
